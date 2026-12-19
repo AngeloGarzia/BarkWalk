@@ -62,13 +62,39 @@ Node : utiliser la version de `.nvmrc` (`nvm use` / `fnm use`) avant `npm ci`.
 - Webhooks Stripe idempotents (`webhook_events`)
 - Audit log admin
 
+## RGPD
+
+Pages publiques (sans connexion), contenu et placeholders dans `frontend/src/app/features/legal/` :
+
+- `/legal/confidentialite` — politique de confidentialité
+- `/legal/mentions-legales`
+- `/legal/cgu`
+
+Renseigner les champs `[RAISON_SOCIALE]`, etc. de `legal.config.ts` avant mise en ligne. La date de dernière mise à jour est `LEGAL_CONFIG.lastUpdated`.
+
+À l’inscription, `acceptTerms` est obligatoire ; le backend enregistre `users.terms_accepted_at` et `users.terms_version` (`barkwalk.legal.terms-version`, défaut `2026-12`).
+
+Export : `GET /api/me/export` (compte connecté, uniquement ses données, fichier `barkwalk-mes-donnees.json`, 3 exports / heure). Bouton « Télécharger mes données » sur le profil.
+
+Suppression de compte : `DELETE /api/me/account` (anonymisation `barkwalk_anonymize_user` + fichiers). Refusée s’il reste une réservation confirmée à venir, une balade publiée à venir, ou une balade `IN_PROGRESS` (organisateur ou encadrant).
+
+Purge automatique : `RetentionPurgeJob` chaque jour à 03:15 (`barkwalk.jobs.retention.enabled`, variable `RETENTION_JOBS_ENABLED`). Paramètres dans `settings` :
+
+| Clé | Défaut | Rôle |
+|-----|--------|------|
+| `retention_inactive_account_days` | 1095 | anonymise les comptes sans connexion depuis N jours, hors réservation à venir |
+| `retention_messages_days` | 730 | supprime les messages plus anciens que N jours |
+| `retention_dog_documents_days_after_delete` | 365 | documents restants des chiens d’un compte anonymisé depuis N jours |
+
+Un e-mail d’avertissement part une fois, 30 jours avant l’anonymisation pour inactivité. Chaque passage écrit un `audit_log` `RETENTION_PURGE` (compteurs, sans données personnelles).
+
 ## API principales
 
 | Domaine | Endpoints |
 |---------|-----------|
 | Auth | `POST /api/auth/register\|login\|refresh\|logout\|magic-link` |
 | Villes | `GET /api/cities?q=`, `GET /api/cities/{id}/zones` |
-| Profil | `GET\|PUT /api/me/profile` |
+| Profil | `GET\|PUT /api/me/profile`, `GET /api/me/export`, `DELETE /api/me/account` |
 | Chiens | `CRUD /api/dogs`, submit, documents ; admin validate/refuse |
 | Balades | `GET /api/walks`, `POST /api/walks` (staff/community) |
 | Résas | `GET\|POST /api/bookings`, cancel (verrou pessimiste) |

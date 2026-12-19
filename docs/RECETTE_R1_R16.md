@@ -53,6 +53,37 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 | `manifest.webmanifest` + `ngsw-worker.js` | 200, `Cache-Control: no-cache` |
 | Restauration `deploy/restore.md` | login + photo OK après restore |
 
+## Recette RGPD
+
+À jouer en local (ou recette) avec deux comptes de test distincts (`alice-rgpd@example.com` et `bob-rgpd@example.com`), sans données personnelles réelles.
+
+| Contrôle | Attendu |
+|----------|---------|
+| Pages `/legal/confidentialite`, `/legal/mentions-legales`, `/legal/cgu` | accessibles sans connexion, titres visibles, date de mise à jour |
+| Inscription sans case CGU / `acceptTerms` absent ou `false` | bouton désactivé côté UI ; API `POST /api/auth/register` → 400 |
+| Inscription avec `acceptTerms: true` | compte créé, `users.terms_accepted_at` renseigné, `terms_version` = version courante |
+| `GET /api/me/export` sans jeton | 401 |
+| `GET /api/me/export` connecté Alice | `Content-Disposition: attachment; filename=barkwalk-mes-donnees.json` ; email et données d’Alice uniquement ; pas d’email Bob, pas de `passwordHash` ni refresh token |
+| Profil → « Télécharger mes données » | téléchargement du JSON |
+| Profil → « Supprimer mon compte » | compte anonymisé (`deleted+…@anonymized.invalid`), fichiers perso absents |
+| Purge compte inactif simulé | voir ci-dessous : compte inactif anonymisé, compte actif conservé |
+
+Purge d’un compte inactif simulé (horloge réelle, job quotidien, ou appel du service en test) :
+
+```sql
+UPDATE users
+SET last_login_at = NOW() - INTERVAL '1100 days'
+WHERE email = 'alice-rgpd@example.com';
+```
+
+Laisser `RETENTION_JOBS_ENABLED=true`. Après le job (cron `0 15 3 * * *`) ou `RetentionPurgeIT` :
+
+- `alice-rgpd@example.com` est anonymisée (inactivité ≥ 1095 jours, pas de réservation à venir) ;
+- un compte dont `last_login_at` est récent n’est pas touché ;
+- une entrée `audit_log` d’action `RETENTION_PURGE` existe, sans email ni nom.
+
+Tests automatisés associés : `AuthServiceTest` (refus sans acceptation), `PersonalDataExportIT` (isolement des comptes), `AccountDeletionIT` (suppression), `RetentionPurgeIT` (inactivité 1100 jours, messages au seuil).
+
 ## Commande de vérification
 
 ```powershell
