@@ -20,5 +20,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     boolean existsByUserIdAndTrialTrue(Long userId);
 
+    long countByUserIdAndStatus(Long userId, String status);
+
     List<Booking> findByStatusAndPaymentExpiresAtBefore(String status, Instant before);
 }

@@ -20,6 +20,7 @@ import com.barkwalk.messaging.service.MessagingService;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
 import com.barkwalk.walk.service.DogWalkCompatibilityService;
+import com.barkwalk.user.repository.UserRepository;
 import com.barkwalk.walker.repository.WalkerProfileRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +48,7 @@ public class BookingService {
     private final BookingResponseFactory bookingResponseFactory;
     private final MessagingService messagingService;
     private final EmailVerificationService emailVerificationService;
+    private final UserRepository userRepository;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -62,7 +64,8 @@ public class BookingService {
             @Lazy WaitlistService waitlistService,
             BookingResponseFactory bookingResponseFactory,
             MessagingService messagingService,
-            EmailVerificationService emailVerificationService) {
+            EmailVerificationService emailVerificationService,
+            UserRepository userRepository) {
         this.bookingRepository = bookingRepository;
         this.waitlistEntryRepository = waitlistEntryRepository;
         this.walkRepository = walkRepository;
@@ -77,6 +80,7 @@ public class BookingService {
         this.bookingResponseFactory = bookingResponseFactory;
         this.messagingService = messagingService;
         this.emailVerificationService = emailVerificationService;
+        this.userRepository = userRepository;
     }
 
     // Verrouille la balade le temps de contrôler capacité et doublons (évite le surbooking).
@@ -85,6 +89,12 @@ public class BookingService {
     public BookingResponse create(BookingRequest request) {
         Long userId = SecurityUtils.currentUserId();
         emailVerificationService.requireVerified(userId);
+        userRepository
+                .findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User missing"));
+        if (bookingRepository.countByUserIdAndStatus(userId, "PENDING_PAYMENT") >= 2) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Too many pending payments");
+        }
         Walk walk = walkRepository.findByIdForUpdate(request.walkId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Walk not found"));
         if (!"PUBLISHED".equals(walk.getStatus())) {

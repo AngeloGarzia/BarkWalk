@@ -68,6 +68,8 @@ class BookingServiceTest {
     private MessagingService messagingService;
     @Mock
     private com.barkwalk.auth.EmailVerificationService emailVerificationService;
+    @Mock
+    private com.barkwalk.user.repository.UserRepository userRepository;
 
     @InjectMocks
     private BookingService bookingService;
@@ -75,6 +77,9 @@ class BookingServiceTest {
     @BeforeEach
     void auth() {
         SecurityTestSupport.authenticate(1L, "owner@example.com", Role.USER, Role.MEMBER);
+        com.barkwalk.user.domain.User locked = new com.barkwalk.user.domain.User();
+        org.mockito.Mockito.lenient().when(userRepository.findByIdForUpdate(1L)).thenReturn(java.util.Optional.of(locked));
+        org.mockito.Mockito.lenient().when(bookingRepository.countByUserIdAndStatus(1L, "PENDING_PAYMENT")).thenReturn(0L);
         org.mockito.Mockito.lenient().doNothing().when(dogDossierService).assertBookable(org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.lenient()
                 .doNothing()
@@ -540,6 +545,18 @@ class BookingServiceTest {
                     ResponseStatusException rse = (ResponseStatusException) ex;
                     assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(rse.getReason()).contains("waitlist");
+                });
+    }
+
+    @Test
+    void create_rejectsWhenTwoPendingPayments() {
+        when(bookingRepository.countByUserIdAndStatus(1L, "PENDING_PAYMENT")).thenReturn(2L);
+        assertThatThrownBy(() -> bookingService.create(new BookingRequest(10L, 5L, false, false)))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(rse.getReason()).contains("pending");
                 });
     }
 

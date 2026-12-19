@@ -2,12 +2,20 @@ package com.barkwalk.auth.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.barkwalk.common.Role;
+import com.barkwalk.support.SecurityTestSupport;
 import jakarta.servlet.FilterChain;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 class RateLimitFilterTest {
+
+    @AfterEach
+    void clear() {
+        SecurityTestSupport.clear();
+    }
 
     @Test
     void login_usesRemoteAddrAndIgnoresSpoofedForwardedFor() throws Exception {
@@ -26,16 +34,43 @@ class RateLimitFilterTest {
         MockHttpServletResponse blocked = new MockHttpServletResponse();
         filter.doFilter(loginRequest("203.0.113.10", "203.0.113.99"), blocked, okChain());
         assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isNotBlank();
 
         MockHttpServletResponse otherClient = new MockHttpServletResponse();
         filter.doFilter(loginRequest("203.0.113.11", "203.0.113.10"), otherClient, okChain());
         assertThat(otherClient.getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void bookings_limitIsPerUserIndependentOfIp() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter();
+        SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);
+        for (int i = 0; i < 20; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(bookingRequest("203.0.113.10"), response, okChain());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        filter.doFilter(bookingRequest("198.51.100.20"), blocked, okChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isNotBlank();
+
+        SecurityTestSupport.authenticate(2L, "b@example.com", Role.USER);
+        MockHttpServletResponse otherUser = new MockHttpServletResponse();
+        filter.doFilter(bookingRequest("203.0.113.10"), otherUser, okChain());
+        assertThat(otherUser.getStatus()).isEqualTo(200);
+    }
+
     private static MockHttpServletRequest loginRequest(String remoteAddr, String spoofedForwardedFor) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
         request.setRemoteAddr(remoteAddr);
         request.addHeader("X-Forwarded-For", spoofedForwardedFor);
+        return request;
+    }
+
+    private static MockHttpServletRequest bookingRequest(String remoteAddr) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/bookings");
+        request.setRemoteAddr(remoteAddr);
         return request;
     }
 
