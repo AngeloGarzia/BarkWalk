@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 // Émission et lecture des jetons d'accès JWT.
 @Service
 public class JwtService {
+    static final String ISSUER = "barkwalk";
+    static final String AUDIENCE = "barkwalk-api";
+
     private final JwtProperties properties;
     private final SecretKey key;
 
@@ -28,6 +31,10 @@ public class JwtService {
         Instant exp = now.plusSeconds(properties.getAccessTokenMinutes() * 60);
         return Jwts.builder()
                 .subject(String.valueOf(userId))
+                .issuer(ISSUER)
+                .audience()
+                .add(AUDIENCE)
+                .and()
                 .claim("email", email)
                 .claim("roles", roles.stream().map(Enum::name).collect(Collectors.toList()))
                 .issuedAt(Date.from(now))
@@ -37,7 +44,13 @@ public class JwtService {
     }
 
     public Claims parse(String token) {
-        return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        return Jwts.parser()
+                .verifyWith(key)
+                .requireIssuer(ISSUER)
+                .requireAudience(AUDIENCE)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     public long getRefreshTokenDays() { return properties.getRefreshTokenDays(); }

@@ -27,6 +27,8 @@ class JwtServiceTest {
         var claims = jwtService.parse(token);
         assertThat(claims.getSubject()).isEqualTo("9");
         assertThat(claims.get("email", String.class)).isEqualTo("a@b.c");
+        assertThat(claims.getIssuer()).isEqualTo("barkwalk");
+        assertThat(claims.getAudience()).contains("barkwalk-api");
         assertThat(jwtService.getRefreshTokenDays()).isEqualTo(14L);
     }
 }

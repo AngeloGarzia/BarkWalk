@@ -57,6 +57,10 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: npm audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
       - name: Build
         run: npm run build
 

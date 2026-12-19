@@ -155,7 +155,7 @@ public class StorageService {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(signingSecret, "HmacSHA256"));
-            byte[] digest = mac.doFinal((storageKey + exp).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal((storageKey + "\n" + exp).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (Exception e) {
             throw new IllegalStateException("Unable to sign media URL", e);

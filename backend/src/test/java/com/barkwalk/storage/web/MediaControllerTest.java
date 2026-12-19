@@ -49,7 +49,7 @@ class MediaControllerTest {
         mockMvc.perform(get(path).param("exp", exp).param("sig", sig))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_JPEG))
-                .andExpect(header().string("Cache-Control", "private, max-age=86400"));
+                .andExpect(header().string("Cache-Control", "private, max-age=600"));
     }
 
     // Retourne 403 avec signature invalide.

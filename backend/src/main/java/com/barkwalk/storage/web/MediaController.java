@@ -62,7 +62,7 @@ public class MediaController {
             type = MediaType.parseMediaType("image/webp");
         }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=600")
                 .contentType(type)
                 .body(resource);
     }

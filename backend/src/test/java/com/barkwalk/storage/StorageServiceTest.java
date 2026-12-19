@@ -120,6 +120,11 @@ class StorageServiceTest {
         storageService.assertValidMediaSignature("profiles/1/photo.jpg", exp, sig);
     }
 
+    @Test
+    void sign_separatesStorageKeyFromExpiry() {
+        assertThat(storageService.sign("a", 11)).isNotEqualTo(storageService.sign("a1", 1));
+    }
+
     // Rejette une signature media expirée.
     @Test
     void publicMediaUrl_rejectsExpiredSignature() {
