@@ -176,6 +176,7 @@ Optionnel : `BACKUP_RCLONE_REMOTE` vers un stockage S3-compatible.
 - Mentions légales et politique de confidentialité publiées.
 - Hébergeur : OVH, France (VPS) ; sous-traitants listés (Stripe, Brevo).
 - Durées de conservation : comptes, messages, photos, journaux.
+- Journaux d’accès Caddy / Docker : conservation au plus 6 mois. Les adresses IP servent uniquement à la sécurité (abus, incident).
 - Droit d’accès / suppression déjà prévu côté application (`PrivacyService`).
 - Sauvegardes chiffrées (`age`), rotation 14 jours. Les suppressions de compte restent dans ces copies jusqu’à expiration.
 - HTTPS obligatoire, cookies / jetons JWT hors localStorage si évolution ultérieure.
