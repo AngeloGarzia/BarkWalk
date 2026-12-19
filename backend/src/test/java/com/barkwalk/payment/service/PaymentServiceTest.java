@@ -20,10 +20,13 @@ import com.barkwalk.payment.repository.WebhookEventRepository;
 import com.barkwalk.support.SecurityTestSupport;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
+
+    private static final String SECRET = "whsec_test_secret";
 
     @Mock
     private WebhookEventRepository webhookEventRepository;
@@ -56,15 +61,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PaymentService(
-                webhookEventRepository,
-                paymentRepository,
-                bookingRepository,
-                walkRepository,
-                bookingService,
-                membershipService,
-                commissionCalculator,
-                "");
+        service = newPaymentService(SECRET);
     }
 
     @AfterEach
@@ -72,34 +69,62 @@ class PaymentServiceTest {
         SecurityTestSupport.clear();
     }
 
-    // Exige la signature du webhook quand secret configuré.
     @Test
-    void webhook_requiresSignatureWhenSecretConfigured() {
-        PaymentService secured = new PaymentService(
-                webhookEventRepository,
-                paymentRepository,
-                bookingRepository,
-                walkRepository,
-                bookingService,
-                membershipService,
-                commissionCalculator,
-                "whsec");
-        assertThatThrownBy(() -> secured.handleWebhook(null, Map.of("id", "evt_1")))
+    void webhook_rejectedWhenSecretNotConfigured() {
+        PaymentService unconfigured = newPaymentService("");
+        String payload = checkoutCompleted("evt_1", "42", null);
+
+        assertThatThrownBy(() -> unconfigured.handleWebhook(sign(payload, SECRET), payload))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        verify(bookingService, never()).confirmPayment(any());
+    }
+
+    @Test
+    void webhook_rejectsMissingSignature() {
+        String payload = checkoutCompleted("evt_1", "42", null);
+
+        assertThatThrownBy(() -> service.handleWebhook(null, payload))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(bookingService, never()).confirmPayment(any());
     }
 
-    // Ignore les événements dupliqués.
+    @Test
+    void webhook_rejectsForgedSignature() {
+        String payload = checkoutCompleted("evt_1", "42", null);
+
+        assertThatThrownBy(() -> service.handleWebhook(sign(payload, "whsec_attacker"), payload))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(bookingService, never()).confirmPayment(any());
+        verify(webhookEventRepository, never()).save(any());
+    }
+
+    @Test
+    void webhook_rejectsPayloadTamperedAfterSigning() {
+        String signature = sign(checkoutCompleted("evt_1", "42", null), SECRET);
+
+        assertThatThrownBy(() -> service.handleWebhook(signature, checkoutCompleted("evt_1", "43", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(bookingService, never()).confirmPayment(any());
+    }
+
     @Test
     void webhook_duplicateEvent() {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_1")).thenReturn(true);
-        assertThat(service.handleWebhook("sig", Map.of("id", "evt_1")).status()).isEqualTo("duplicate");
+        String payload = checkoutCompleted("evt_1", "42", null);
+
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("duplicate");
         verify(webhookEventRepository, never()).save(any());
         verify(bookingService, never()).confirmPayment(any());
     }
 
-    // Confirme la réservation et enregistre la commission indépendante.
     @Test
     void webhook_confirmsBookingAndRecordsIndepCommission() {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_2")).thenReturn(false);
@@ -122,18 +147,69 @@ class PaymentServiceTest {
         when(commissionCalculator.commissionCents(2000)).thenReturn(300);
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Map<String, Object> payload = Map.of(
-                "id", "evt_2", "data", Map.of("object", Map.of("booking_id", "42", "id", "pi_1")));
-        assertThat(service.handleWebhook("sig", payload).status()).isEqualTo("ok");
+        String payload = checkoutCompleted("evt_2", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(bookingService).confirmPayment(42L);
 
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
         verify(paymentRepository).save(captor.capture());
         assertThat(captor.getValue().getCommissionCents()).isEqualTo(300);
         assertThat(captor.getValue().getAmountCents()).isEqualTo(2000);
+        assertThat(captor.getValue().getStripePaymentIntent()).isEqualTo("cs_test");
     }
 
-    // Liste les paiements de l'utilisateur sans données sensibles.
+    @Test
+    void webhook_ignoresEventTypesThatAreNotPaymentSuccess() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_3")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        String payload = event("evt_3", "checkout.session.expired", "42", null);
+
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService, never()).confirmPayment(any());
+    }
+
+    @Test
+    void webhook_activatesMembershipAndRecordsPayment() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_m")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        com.barkwalk.membership.domain.Membership membership = new com.barkwalk.membership.domain.Membership();
+        setId(membership, 5L);
+        membership.setUserId(9L);
+        when(membershipService.activateOnPayment(5L)).thenReturn(membership);
+        when(paymentRepository.findByMembershipId(5L)).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String payload = checkoutCompleted("evt_m", null, "5");
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+
+        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentRepository).save(captor.capture());
+        assertThat(captor.getValue().getPaymentType()).isEqualTo("MEMBERSHIP");
+        assertThat(captor.getValue().getAmountCents()).isEqualTo(4900);
+        assertThat(captor.getValue().getMembershipId()).isEqualTo(5L);
+    }
+
+    @Test
+    void webhook_skipsExistingBookingPayment() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_4")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookingService.confirmPayment(42L))
+                .thenReturn(new BookingResponse(
+                        42L, 1L, 2L, "CONFIRMED", 2000, true, Instant.now(), null, false, false,
+                        null, null, null, null, null, null, null));
+        Booking booking = new Booking();
+        booking.setUserId(9L);
+        booking.setWalkId(1L);
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(new Payment()));
+
+        String payload = checkoutCompleted("evt_4", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
     @Test
     void mine_listsSanitizedPayments() {
         SecurityTestSupport.authenticate(9L, "u@example.com", Role.USER);
@@ -150,56 +226,6 @@ class PaymentServiceTest {
         assertThat(responses.getFirst().amountCents()).isEqualTo(1000);
     }
 
-    // Active l'adhésion et enregistre le paiement via webhook.
-    @Test
-    void webhook_activatesMembershipAndRecordsPayment() {
-        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_m")).thenReturn(false);
-        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        com.barkwalk.membership.domain.Membership membership = new com.barkwalk.membership.domain.Membership();
-        setId(membership, 5L);
-        membership.setUserId(9L);
-        when(membershipService.activateOnPayment(5L)).thenReturn(membership);
-        when(paymentRepository.findByMembershipId(5L)).thenReturn(Optional.empty());
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        Map<String, Object> payload = Map.of(
-                "id",
-                "evt_m",
-                "data",
-                Map.of("object", Map.of("membership_id", "5", "id", "pi_m", "amount_cents", "4900")));
-        assertThat(service.handleWebhook("sig", payload).status()).isEqualTo("ok");
-
-        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentRepository).save(captor.capture());
-        assertThat(captor.getValue().getPaymentType()).isEqualTo("MEMBERSHIP");
-        assertThat(captor.getValue().getAmountCents()).isEqualTo(4900);
-        assertThat(captor.getValue().getMembershipId()).isEqualTo(5L);
-    }
-
-    // Ignore un paiement de réservation déjà enregistré.
-    @Test
-    void webhook_skipsExistingBookingPayment() {
-        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_3")).thenReturn(false);
-        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(bookingService.confirmPayment(42L))
-                .thenReturn(new BookingResponse(
-                        42L, 1L, 2L, "CONFIRMED", 2000, true, Instant.now(), null, false, false,
-                        null, null, null, null, null, null, null));
-        Booking booking = new Booking();
-        booking.setUserId(9L);
-        booking.setWalkId(1L);
-        booking.setPriceCents(2000);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
-        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(new Payment()));
-
-        Map<String, Object> payload =
-                Map.of("id", "evt_3", "data", Map.of("object", Map.of("booking_id", "42", "id", "pi_1")));
-        assertThat(service.handleWebhook("sig", payload).status()).isEqualTo("ok");
-        verify(paymentRepository, never()).save(any(Payment.class));
-    }
-
-    // Liste tous les paiements pour l'admin.
     @Test
     void allForAdmin_mapsPayments() {
         Payment payment = new Payment();
@@ -209,6 +235,47 @@ class PaymentServiceTest {
         when(paymentRepository.findAll()).thenReturn(List.of(payment));
         assertThat(service.allForAdmin()).hasSize(1);
         assertThat(service.allForAdmin().getFirst().amountCents()).isEqualTo(500);
+    }
+
+    private PaymentService newPaymentService(String secret) {
+        return new PaymentService(
+                webhookEventRepository,
+                paymentRepository,
+                bookingRepository,
+                walkRepository,
+                bookingService,
+                membershipService,
+                commissionCalculator,
+                secret);
+    }
+
+    private static String checkoutCompleted(String eventId, String bookingId, String membershipId) {
+        return event(eventId, "checkout.session.completed", bookingId, membershipId);
+    }
+
+    private static String event(String eventId, String type, String bookingId, String membershipId) {
+        String metadata;
+        if (bookingId != null) {
+            metadata = "\"booking_id\":\"" + bookingId + "\"";
+        } else {
+            metadata = "\"membership_id\":\"" + membershipId + "\",\"amount_cents\":\"4900\"";
+        }
+        return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"" + type
+                + "\",\"data\":{\"object\":{\"id\":\"cs_test\",\"object\":\"checkout.session\",\"metadata\":{"
+                + metadata + "}}}}";
+    }
+
+    // Reproduit l'en-tête Stripe-Signature : t=<ts>,v1=HMAC_SHA256(secret, "<ts>.<payload>").
+    private static String sign(String payload, String secret) {
+        try {
+            long timestamp = Instant.now().getEpochSecond();
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal((timestamp + "." + payload).getBytes(StandardCharsets.UTF_8));
+            return "t=" + timestamp + ",v1=" + HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void setId(Object entity, long id) {

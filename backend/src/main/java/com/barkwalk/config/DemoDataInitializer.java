@@ -47,7 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 // Jeu de données de démonstration chargé au démarrage si barkwalk.demo.seed-users est actif.
 @Component
-@ConditionalOnProperty(name = "barkwalk.demo.seed-users", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "barkwalk.demo.seed-users", havingValue = "true", matchIfMissing = false)
 public class DemoDataInitializer implements ApplicationRunner {
 
     private record DemoSpot(

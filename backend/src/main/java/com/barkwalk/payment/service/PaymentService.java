@@ -14,16 +14,27 @@ import com.barkwalk.payment.repository.PaymentRepository;
 import com.barkwalk.payment.repository.WebhookEventRepository;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
+import com.stripe.exception.SignatureVerificationException;
+import com.stripe.model.Event;
+import com.stripe.net.Webhook;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class PaymentService {
+    private static final String PROVIDER = "stripe";
+    private static final Set<String> PAYMENT_SUCCESS_EVENTS =
+            Set.of("checkout.session.completed", "payment_intent.succeeded");
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final WebhookEventRepository webhookEventRepository;
     private final PaymentRepository paymentRepository;
     private final BookingRepository bookingRepository;
@@ -53,66 +64,101 @@ public class PaymentService {
     }
 
     @Transactional
-    public WebhookAck handleWebhook(String signature, Map<String, Object> payload) {
-        if (webhookSecret != null && !webhookSecret.isBlank()) {
-            if (signature == null || signature.isBlank()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing Stripe signature");
-            }
+    public WebhookAck handleWebhook(String signature, String rawPayload) {
+        // Fail closed : sans secret, impossible de distinguer Stripe d'un appel forgé.
+        if (webhookSecret == null || webhookSecret.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Stripe webhook not configured");
         }
-        String eventId = String.valueOf(payload.getOrDefault("id", "dev-" + System.currentTimeMillis()));
-        if (webhookEventRepository.existsByProviderAndEventId("stripe", eventId)) {
+        if (signature == null || signature.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing Stripe signature");
+        }
+        Event event;
+        try {
+            event = Webhook.constructEvent(rawPayload, signature, webhookSecret);
+        } catch (SignatureVerificationException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Stripe signature");
+        }
+
+        if (webhookEventRepository.existsByProviderAndEventId(PROVIDER, event.getId())) {
             return new WebhookAck("duplicate");
         }
-        WebhookEvent event = new WebhookEvent();
-        event.setProvider("stripe");
-        event.setEventId(eventId);
-        webhookEventRepository.save(event);
+        WebhookEvent webhookEvent = new WebhookEvent();
+        webhookEvent.setProvider(PROVIDER);
+        webhookEvent.setEventId(event.getId());
+        webhookEventRepository.save(webhookEvent);
 
-        Object data = payload.get("data");
-        if (data instanceof Map<?, ?> dataMap) {
-            Object object = dataMap.get("object");
-            if (object instanceof Map<?, ?> obj) {
-                Object bookingId = obj.get("booking_id");
-                if (bookingId != null) {
-                    Long id = Long.valueOf(bookingId.toString());
-                    // Confirmation uniquement côté serveur ; jamais via retour navigateur.
-                    bookingService.confirmPayment(id);
-                    recordBookingPayment(id, obj);
-                }
-                Object membershipId = obj.get("membership_id");
-                if (membershipId != null) {
-                    Long id = Long.valueOf(membershipId.toString());
-                    Membership membership = membershipService.activateOnPayment(id);
-                    recordMembershipPayment(membership, obj);
-                }
-            }
+        if (PAYMENT_SUCCESS_EVENTS.contains(event.getType())) {
+            JsonNode root = JSON.readTree(rawPayload);
+            JsonNode object = root.path("data").path("object");
+            String paymentIntentId = textOrNull(object.path("id"));
+            metadataLong(object, "booking_id").ifPresent(bookingId -> {
+                // Confirmation uniquement côté serveur ; jamais via retour navigateur.
+                bookingService.confirmPayment(bookingId);
+                recordBookingPayment(bookingId, paymentIntentId);
+            });
+            metadataLong(object, "membership_id").ifPresent(membershipId -> {
+                Membership membership = membershipService.activateOnPayment(membershipId);
+                recordMembershipPayment(membership, paymentIntentId, membershipAmountCents(object));
+            });
         }
         return new WebhookAck("ok");
     }
 
-    private void recordMembershipPayment(Membership membership, Map<?, ?> stripeObject) {
+    // Checkout / PaymentIntent : metadata.booking_id et metadata.membership_id posés à la création.
+    private static Optional<Long> metadataLong(JsonNode object, String key) {
+        JsonNode node = object.path("metadata").path(key);
+        if (node.isMissingNode() || node.isNull()) {
+            return Optional.empty();
+        }
+        String raw = node.asString();
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(Long.valueOf(raw));
+    }
+
+    private static Integer membershipAmountCents(JsonNode object) {
+        JsonNode amountCents = object.path("metadata").path("amount_cents");
+        if (!amountCents.isMissingNode() && !amountCents.isNull() && !amountCents.asString().isBlank()) {
+            return Integer.valueOf(amountCents.asString());
+        }
+        JsonNode amountTotal = object.path("amount_total");
+        if (!amountTotal.isMissingNode() && !amountTotal.isNull()) {
+            return amountTotal.asInt();
+        }
+        JsonNode amount = object.path("amount");
+        if (!amount.isMissingNode() && !amount.isNull()) {
+            return amount.asInt();
+        }
+        return null;
+    }
+
+    private static String textOrNull(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        String raw = node.asString();
+        return raw == null || raw.isBlank() ? null : raw;
+    }
+
+    private void recordMembershipPayment(Membership membership, String paymentIntentId, Integer amountCents) {
         if (paymentRepository.findByMembershipId(membership.getId()).isPresent()) {
             return;
         }
         Payment payment = new Payment();
         payment.setUserId(membership.getUserId());
         payment.setMembershipId(membership.getId());
-        payment.setAmountCents(0);
+        payment.setAmountCents(amountCents == null ? 0 : amountCents);
         payment.setPaymentType("MEMBERSHIP");
         payment.setStatus("SUCCEEDED");
-        Object intent = stripeObject.get("id");
-        if (intent != null) {
-            payment.setStripePaymentIntent(intent.toString());
+        if (paymentIntentId != null) {
+            payment.setStripePaymentIntent(paymentIntentId);
         }
         payment.setCommissionCents(0);
-        Object amount = stripeObject.get("amount_cents");
-        if (amount != null) {
-            payment.setAmountCents(Integer.parseInt(amount.toString()));
-        }
         paymentRepository.save(payment);
     }
 
-    private void recordBookingPayment(Long bookingId, Map<?, ?> stripeObject) {
+    private void recordBookingPayment(Long bookingId, String paymentIntentId) {
         Booking booking = bookingRepository.findById(bookingId).orElse(null);
         if (booking == null || booking.getPriceCents() <= 0) {
             return;
@@ -131,9 +177,8 @@ public class PaymentService {
         payment.setAmountCents(booking.getPriceCents());
         payment.setPaymentType("BOOKING");
         payment.setStatus("SUCCEEDED");
-        Object intent = stripeObject.get("id");
-        if (intent != null) {
-            payment.setStripePaymentIntent(intent.toString());
+        if (paymentIntentId != null) {
+            payment.setStripePaymentIntent(paymentIntentId);
         }
         payment.setCommissionCents(commission);
         paymentRepository.save(payment);

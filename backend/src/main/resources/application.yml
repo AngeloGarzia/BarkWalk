@@ -88,7 +88,7 @@ barkwalk:
     brevo-api-key: ${BREVO_API_KEY:}
     enabled: ${MAIL_ENABLED:true}
   demo:
-    seed-users: true
+    seed-users: false
 
 springdoc:
   api-docs:
