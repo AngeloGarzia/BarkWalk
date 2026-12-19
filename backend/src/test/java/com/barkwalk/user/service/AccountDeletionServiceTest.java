@@ -68,6 +68,9 @@ class AccountDeletionServiceTest {
             if (sql.contains("FROM bookings")) {
                 return upcoming;
             }
+            if (sql.contains("w.status = 'PUBLISHED'")) {
+                return upcomingWalksNone();
+            }
             if (sql.contains("barkwalk_anonymize_user")) {
                 return anonymize;
             }
@@ -103,6 +106,9 @@ class AccountDeletionServiceTest {
             if (sql.contains("FROM bookings")) {
                 return upcoming;
             }
+            if (sql.contains("w.status = 'PUBLISHED'")) {
+                return upcomingWalksNone();
+            }
             if (sql.contains("barkwalk_anonymize_user")) {
                 return anonymize;
             }
@@ -134,10 +140,43 @@ class AccountDeletionServiceTest {
     }
 
     @Test
+    void deleteMyAccount_refusesUpcomingPublishedWalk() {
+        SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
+
+        Query upcoming = mock(Query.class);
+        when(upcoming.setParameter(anyString(), any())).thenReturn(upcoming);
+        when(upcoming.getSingleResult()).thenReturn(0L);
+        Query upcomingWalks = mock(Query.class);
+        when(upcomingWalks.setParameter(anyString(), any())).thenReturn(upcomingWalks);
+        when(upcomingWalks.getSingleResult()).thenReturn(1L);
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("FROM bookings")) {
+                return upcoming;
+            }
+            return upcomingWalks;
+        });
+
+        assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(storageService, never()).deleteObject(anyString());
+        verify(waitlistService, never()).cancelActiveForUser(any());
+    }
+
+    @Test
     void deleteMyAccount_throwsUnauthorizedWhenNotAuthenticated() {
         assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    private static Query upcomingWalksNone() {
+        Query upcomingWalks = mock(Query.class);
+        when(upcomingWalks.setParameter(anyString(), any())).thenReturn(upcomingWalks);
+        when(upcomingWalks.getSingleResult()).thenReturn(0L);
+        return upcomingWalks;
     }
 }

@@ -48,6 +48,22 @@ public class AccountDeletionService {
                     "Impossible de supprimer le compte : une réservation confirmée est à venir. Annulez-la d'abord.");
         }
 
+        Number upcomingWalks = (Number) entityManager.createNativeQuery(
+                        """
+                        SELECT COUNT(*) FROM walks w
+                        LEFT JOIN walker_profiles wp ON wp.id = w.walker_id
+                        WHERE w.status = 'PUBLISHED'
+                          AND w.starts_at > NOW()
+                          AND w.started_at IS NULL
+                          AND (w.organizer_user_id = :id OR wp.user_id = :id)
+                        """)
+                .setParameter("id", userId)
+                .getSingleResult();
+        if (upcomingWalks != null && upcomingWalks.longValue() > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Annulez ou transférez vos balades à venir d'abord");
+        }
+
         Set<String> keysToDelete = collectStorageKeys(userId);
 
         waitlistService.cancelActiveForUser(userId);
@@ -93,6 +109,23 @@ public class AccountDeletionService {
                         SELECT wd.storage_key FROM walker_documents wd
                         JOIN walker_profiles wp ON wp.id = wd.walker_id
                         WHERE wp.user_id = :id
+                        """,
+                        userId));
+        addKeys(
+                keys,
+                queryStrings(
+                        """
+                        SELECT storage_key FROM walk_photos
+                        WHERE uploaded_by = :id AND kind = 'GALLERY'
+                        """,
+                        userId));
+        addKeys(
+                keys,
+                queryStrings(
+                        """
+                        SELECT p.storage_key FROM walk_photos p
+                        JOIN walks w ON w.id = p.walk_id
+                        WHERE p.kind = 'PROMO' AND w.organizer_user_id = :id
                         """,
                         userId));
         return keys;

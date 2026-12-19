@@ -72,6 +72,9 @@ class AccountDeletionIT {
     private String dogDocKey;
     private String diplomaKey;
     private String walkerDocKey;
+    private String galleryPhotoKey;
+    private String promoPhotoKey;
+    private long ownedWalkId;
 
     @BeforeEach
     void seedAccountGraph() throws Exception {
@@ -81,10 +84,11 @@ class AccountDeletionIT {
         jdbc.update(
                 """
                 INSERT INTO profiles (user_id, first_name, last_name, phone, bio, city_id, pseudo)
-                VALUES (?, 'Camille', 'Martin', '+33601020304', 'Bio perso', ?, 'PseudoCam')
+                VALUES (?, 'Camille', 'Martin', '+33601020304', 'Bio perso', ?, ?)
                 """,
                 userId,
-                cityId);
+                cityId,
+                "p" + userId);
         jdbc.update("INSERT INTO user_roles (user_id, role) VALUES (?, 'USER'), (?, 'WALKER_INDEP')", userId, userId);
 
         profilePhotoKey = "profiles/" + userId + "/face-photo.jpg";
@@ -133,8 +137,8 @@ class AccountDeletionIT {
         long walkerId = jdbc.queryForObject(
                 """
                 INSERT INTO walker_profiles (
-                    user_id, walker_type, status, siret, diploma_key, rc_pro_key, rc_pro_expires_at, stripe_connect_account)
-                VALUES (?, 'INDEP', 'VALIDATED', '12345678900012', ?, ?, CURRENT_DATE + 30, 'acct_test_connect')
+                    user_id, walker_type, status, siret, diploma_key, rc_pro_key, rc_pro_expires_at, stripe_connect_account, bio)
+                VALUES (?, 'INDEP', 'VALIDATED', '12345678900012', ?, ?, CURRENT_DATE + 30, 'acct_test_connect', 'Bio encadrant')
                 RETURNING id
                 """,
                 Long.class,
@@ -242,6 +246,42 @@ class AccountDeletionIT {
                 Long.class,
                 userId,
                 userId);
+
+        ownedWalkId = jdbc.queryForObject(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, organizer_user_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'COMMUNITY', ?, ?, 60, 6, 0, ?, 'COMPLETED',
+                        ARRAY['LARGE']::text[], ARRAY['MEDIUM']::text[])
+                RETURNING id
+                """,
+                Long.class,
+                cityId,
+                meetingPointId,
+                "Owned " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().minus(4, ChronoUnit.DAYS)),
+                userId);
+        galleryPhotoKey = "walks/" + walkId + "/gallery-owner.jpg";
+        promoPhotoKey = "walks/" + ownedWalkId + "/promo-owner.jpg";
+        writeUpload(galleryPhotoKey);
+        writeUpload(promoPhotoKey);
+        jdbc.update(
+                """
+                INSERT INTO walk_photos (walk_id, uploaded_by, storage_key, content_type, kind, sort_order)
+                VALUES (?, ?, ?, 'image/jpeg', 'GALLERY', 0)
+                """,
+                walkId,
+                userId,
+                galleryPhotoKey);
+        jdbc.update(
+                """
+                INSERT INTO walk_photos (walk_id, uploaded_by, storage_key, content_type, kind, sort_order)
+                VALUES (?, ?, ?, 'image/jpeg', 'PROMO', 0)
+                """,
+                ownedWalkId,
+                userId,
+                promoPhotoKey);
     }
 
     @Test
@@ -264,6 +304,14 @@ class AccountDeletionIT {
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT siret FROM walker_profiles WHERE user_id = ?", String.class, userId))
                 .isNull();
+        assertThat(jdbc.queryForObject("SELECT bio FROM walker_profiles WHERE user_id = ?", String.class, userId))
+                .isNull();
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM walk_photos WHERE storage_key IN (?, ?)",
+                        Integer.class,
+                        galleryPhotoKey,
+                        promoPhotoKey))
+                .isZero();
         assertThat(jdbc.queryForObject(
                         "SELECT diploma_key FROM walker_profiles WHERE user_id = ?", String.class, userId))
                 .isNull();
@@ -295,6 +343,33 @@ class AccountDeletionIT {
         assertThat(Files.exists(uploads.resolve(dogDocKey))).isFalse();
         assertThat(Files.exists(uploads.resolve(diplomaKey))).isFalse();
         assertThat(Files.exists(uploads.resolve(walkerDocKey))).isFalse();
+        assertThat(Files.exists(uploads.resolve(galleryPhotoKey))).isFalse();
+        assertThat(Files.exists(uploads.resolve(promoPhotoKey))).isFalse();
+    }
+
+    @Test
+    void deleteAccount_refusesUpcomingPublishedWalk() throws Exception {
+        long cityId = jdbc.queryForObject("SELECT id FROM cities WHERE postal_code = '69001' LIMIT 1", Long.class);
+        long meetingPointId = jdbc.queryForObject(
+                "SELECT id FROM meeting_points WHERE city_id = ? ORDER BY id DESC LIMIT 1", Long.class, cityId);
+        jdbc.update(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, organizer_user_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'COMMUNITY', ?, ?, 60, 6, 0, ?, 'PUBLISHED',
+                        ARRAY['LARGE']::text[], ARRAY['MEDIUM']::text[])
+                """,
+                cityId,
+                meetingPointId,
+                "Upcoming " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)),
+                userId);
+
+        String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER, Role.WALKER_INDEP));
+        mockMvc.perform(delete("/api/me/account").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT deleted FROM users WHERE id = ?", Boolean.class, userId)).isFalse();
     }
 
     private long insertUser(String userEmail) {
