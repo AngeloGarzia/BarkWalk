@@ -8,6 +8,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 /**
  * Refuse le démarrage si JWT / signature média sont absents ou trop courts hors profil
  * {@code dev}, {@code local} ou {@code test} explicite. Refuse aussi le seed démo hors de ces profils.
+ * Refuse le démarrage si {@code prod} est combiné avec {@code dev}, {@code local} ou {@code test}.
  * En profil {@code prod}, refuse les secrets Stripe, base et mail trop faibles ou absents.
  * S'exécute avant Flyway / JPA pour échouer tout de suite, même si la base n'est pas joignable.
  */
@@ -24,6 +25,10 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         boolean prod = hasProfile(environment, "prod");
         boolean explicitSafe = hasExplicitSafeProfile(environment);
+        if (prod && explicitSafe) {
+            throw new IllegalStateException(
+                    "prod cannot be combined with the dev, local or test profiles");
+        }
         validate("barkwalk.jwt.secret / JWT_SECRET", environment.getProperty("barkwalk.jwt.secret", ""), explicitSafe);
         validate(
                 "barkwalk.storage.signing-secret / STORAGE_SIGNING_SECRET",

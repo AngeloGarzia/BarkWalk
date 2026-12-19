@@ -66,6 +66,33 @@ class SecretStartupValidatorTest {
                 .hasMessageContaining("seed-users");
     }
 
+    @Test
+    void prod_rejectsCombinedDevProfile() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setActiveProfiles("prod", "dev");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod cannot be combined");
+    }
+
+    @Test
+    void prod_rejectsCombinedLocalProfile() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setActiveProfiles("prod", "local");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod cannot be combined");
+    }
+
+    @Test
+    void prod_rejectsCombinedTestProfile() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setActiveProfiles("prod", "test");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod cannot be combined");
+    }
+
     private static MockEnvironment prodEnvironment() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
