@@ -329,6 +329,24 @@ interface UserProfile {
           />
         </section>
 
+        <div class="account-actions">
+          <button
+            type="button"
+            class="export-data"
+            [disabled]="exporting()"
+            (click)="downloadData()"
+          >
+            Télécharger mes données
+          </button>
+          <button
+            type="button"
+            class="delete-account"
+            [disabled]="deletingAccount()"
+            (click)="deleteAccount()"
+          >
+            Supprimer mon compte
+          </button>
+        </div>
         <button type="button" class="logout" (click)="logout()">Déconnexion</button>
       }
     </div>
@@ -672,6 +690,31 @@ interface UserProfile {
         font-family: var(--font-display);
         box-shadow: var(--shadow-sm);
       }
+      .account-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.4rem 0 0.2rem;
+      }
+      .export-data,
+      .delete-account {
+        flex: 1 1 10rem;
+        min-height: 2.75rem;
+        border-radius: var(--radius-pill);
+        font-weight: 700;
+        font-family: var(--font-display);
+        cursor: pointer;
+      }
+      .export-data {
+        border: 1.5px solid var(--line);
+        background: var(--surface);
+        color: var(--forest-deep);
+      }
+      .delete-account {
+        border: 1.5px solid #e8b4b0;
+        background: transparent;
+        color: var(--danger);
+      }
       .logout {
         margin-top: 0.4rem;
         width: 100%;
@@ -720,6 +763,8 @@ export class ProfileComponent implements OnInit {
   protected readonly editing = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly info = signal<string | null>(null);
+  protected readonly exporting = signal(false);
+  protected readonly deletingAccount = signal(false);
   protected readonly selectedCity = signal<City | null>(null);
   protected readonly editModalCity = signal<City | null>(null);
   protected readonly editModalWalk = signal<CommunityWalkEditModel | null>(null);
@@ -990,6 +1035,49 @@ export class ProfileComponent implements OnInit {
   protected logout(): void {
     this.auth.logout();
     this.router.navigate(['/']);
+  }
+
+  protected downloadData(): void {
+    this.exporting.set(true);
+    this.error.set(null);
+    this.http
+      .get('/api/me/export', { responseType: 'blob', observe: 'response' })
+      .subscribe({
+        next: (res) => {
+          const blob = res.body;
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'barkwalk-mes-donnees.json';
+            link.click();
+            URL.revokeObjectURL(url);
+          }
+          this.exporting.set(false);
+        },
+        error: () => {
+          this.error.set('Export impossible pour le moment.');
+          this.exporting.set(false);
+        },
+      });
+  }
+
+  protected deleteAccount(): void {
+    if (!confirm('Supprimer définitivement votre compte ? Cette action est irréversible.')) {
+      return;
+    }
+    this.deletingAccount.set(true);
+    this.error.set(null);
+    this.http.delete('/api/me/account').subscribe({
+      next: () => {
+        this.auth.logout();
+        this.router.navigate(['/']);
+      },
+      error: (err) => {
+        this.error.set(err?.error?.message || 'Suppression impossible.');
+        this.deletingAccount.set(false);
+      },
+    });
   }
 
   ngOnInit(): void {

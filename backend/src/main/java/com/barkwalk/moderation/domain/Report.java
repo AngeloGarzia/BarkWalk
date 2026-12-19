@@ -34,4 +34,5 @@ public class Report {
     public void setDecidedBy(Long decidedBy) { this.decidedBy = decidedBy; }
     public Instant getDecidedAt() { return decidedAt; }
     public void setDecidedAt(Instant decidedAt) { this.decidedAt = decidedAt; }
+    public Instant getCreatedAt() { return createdAt; }
 }

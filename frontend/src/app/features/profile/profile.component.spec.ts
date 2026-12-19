@@ -84,4 +84,23 @@ describe('ProfileComponent', () => {
     const fixture = TestBed.createComponent(ProfileComponent);
     expect(fixture.componentInstance).toBeTruthy();
   });
+
+  it('affiche Télécharger mes données à côté de Supprimer mon compte.', () => {
+    const fixture = TestBed.createComponent(ProfileComponent);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/me/profile').flush({
+      userId: 1,
+      email: 'membre@example.com',
+      firstName: 'Camille',
+      lastName: 'Martin',
+      completedWalksCount: 0,
+      communityOrgStatus: 'NONE',
+      roles: ['USER'],
+      photos: [],
+    });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Télécharger mes données');
+    expect(text).toContain('Supprimer mon compte');
+  });
 });

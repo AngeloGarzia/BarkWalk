@@ -15,4 +15,6 @@ public interface WalkPhotoRepository extends JpaRepository<WalkPhoto, Long> {
     Optional<WalkPhoto> findByIdAndWalkId(Long id, Long walkId);
 
     List<WalkPhoto> findByWalkIdInOrderByWalkIdAscKindAscSortOrderAsc(List<Long> walkIds);
+
+    List<WalkPhoto> findByUploadedByOrderByCreatedAtDesc(Long uploadedBy);
 }

@@ -23,4 +23,6 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
               and (:since is null or m.createdAt > :since)
             """)
     long countUnread(@Param("conversationId") Long conversationId, @Param("since") Instant since);
+
+    List<Message> findBySenderIdOrderByCreatedAtAsc(Long senderId);
 }

@@ -1,6 +1,5 @@
 package com.barkwalk.auth;
 
-import com.barkwalk.auth.LegalProperties;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
