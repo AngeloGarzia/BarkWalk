@@ -2,59 +2,42 @@ package com.barkwalk.config;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.env.Environment;
+import org.springframework.boot.SpringApplication;
+import org.springframework.mock.env.MockEnvironment;
 
-@ExtendWith(MockitoExtension.class)
 class SecretStartupValidatorTest {
 
-    @Mock
-    private Environment environment;
+    private final SecretStartupValidator validator = new SecretStartupValidator();
+    private final SpringApplication application = new SpringApplication();
 
     @Test
     void prod_rejectsWeakJwtSecret() {
-        when(environment.getActiveProfiles()).thenReturn(new String[] {"prod"});
-        SecretStartupValidator validator = validator(
-                "barkwalk-dev-secret-key-change-me-32chars-min",
-                "prod-storage-signing-secret-value-32",
-                "sk_live_real_key",
-                "whsec_live_real_secret",
-                "prod-db-password-strong",
-                "xkeysib-real-brevo-key",
-                "");
-        assertThatThrownBy(() -> validator.run(null))
+        MockEnvironment environment = prodEnvironment();
+        environment.setProperty("barkwalk.jwt.secret", "barkwalk-dev-secret-key-change-me-32chars-min");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("JWT_SECRET");
     }
 
     @Test
     void prod_acceptsStrongSecrets() {
-        when(environment.getActiveProfiles()).thenReturn(new String[] {"prod"});
-        SecretStartupValidator validator = validator(
-                "prod-jwt-secret-value-32chars-min!!",
-                "prod-storage-signing-secret-value-32",
-                "sk_live_real_key",
-                "whsec_live_real_secret",
-                "prod-db-password-strong",
-                "xkeysib-real-brevo-key",
-                "");
-        assertThatCode(() -> validator.run(null)).doesNotThrowAnyException();
+        MockEnvironment environment = prodEnvironment();
+        assertThatCode(() -> validator.postProcessEnvironment(environment, application)).doesNotThrowAnyException();
     }
 
-    private SecretStartupValidator validator(
-            String jwt,
-            String storage,
-            String stripeKey,
-            String webhook,
-            String dbPassword,
-            String brevo,
-            String mailPassword) {
-        return new SecretStartupValidator(
-                environment, jwt, storage, stripeKey, webhook, dbPassword, brevo, mailPassword, true);
+    private static MockEnvironment prodEnvironment() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("prod");
+        environment.setProperty("barkwalk.jwt.secret", "prod-jwt-secret-value-32chars-min!!");
+        environment.setProperty("barkwalk.storage.signing-secret", "prod-storage-signing-secret-value-32");
+        environment.setProperty("barkwalk.stripe.api-key", "sk_live_real_key");
+        environment.setProperty("barkwalk.stripe.webhook-secret", "whsec_live_real_secret");
+        environment.setProperty("spring.datasource.password", "prod-db-password-strong");
+        environment.setProperty("barkwalk.mail.brevo-api-key", "xkeysib-real-brevo-key");
+        environment.setProperty("spring.mail.password", "");
+        environment.setProperty("barkwalk.mail.enabled", "true");
+        return environment;
     }
 }

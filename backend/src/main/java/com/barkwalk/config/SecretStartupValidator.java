@@ -1,57 +1,40 @@
 package com.barkwalk.config;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.env.Environment;
-import org.springframework.stereotype.Component;
+import org.springframework.boot.EnvironmentPostProcessor;
+import org.springframework.boot.SpringApplication;
+import org.springframework.core.Ordered;
+import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
  * Refuse le démarrage si JWT / signature média sont absents ou trop courts hors profil {@code dev}.
  * En profil {@code prod}, refuse aussi les secrets Stripe, base et mail trop faibles ou absents.
+ * S'exécute avant Flyway / JPA pour échouer tout de suite, même si la base n'est pas joignable.
  */
-@Component
-public class SecretStartupValidator implements ApplicationRunner {
+public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered {
     private static final int MIN_SECRET_LENGTH = 32;
 
-    private final Environment environment;
-    private final String jwtSecret;
-    private final String storageSigningSecret;
-    private final String stripeApiKey;
-    private final String stripeWebhookSecret;
-    private final String dbPassword;
-    private final String brevoApiKey;
-    private final String mailPassword;
-    private final boolean mailEnabled;
-
-    public SecretStartupValidator(
-            Environment environment,
-            @Value("${barkwalk.jwt.secret:}") String jwtSecret,
-            @Value("${barkwalk.storage.signing-secret:}") String storageSigningSecret,
-            @Value("${barkwalk.stripe.api-key:}") String stripeApiKey,
-            @Value("${barkwalk.stripe.webhook-secret:}") String stripeWebhookSecret,
-            @Value("${spring.datasource.password:}") String dbPassword,
-            @Value("${barkwalk.mail.brevo-api-key:}") String brevoApiKey,
-            @Value("${spring.mail.password:}") String mailPassword,
-            @Value("${barkwalk.mail.enabled:true}") boolean mailEnabled) {
-        this.environment = environment;
-        this.jwtSecret = jwtSecret;
-        this.storageSigningSecret = storageSigningSecret;
-        this.stripeApiKey = stripeApiKey;
-        this.stripeWebhookSecret = stripeWebhookSecret;
-        this.dbPassword = dbPassword;
-        this.brevoApiKey = brevoApiKey;
-        this.mailPassword = mailPassword;
-        this.mailEnabled = mailEnabled;
+    @Override
+    public int getOrder() {
+        // Après ConfigDataEnvironmentPostProcessor : application-*.yml et profils sont déjà résolus.
+        return Ordered.LOWEST_PRECEDENCE;
     }
 
     @Override
-    public void run(ApplicationArguments args) {
-        boolean prod = hasProfile("prod");
-        boolean dev = !prod && isDevLike();
-        validate("barkwalk.jwt.secret / JWT_SECRET", jwtSecret, dev);
-        validate("barkwalk.storage.signing-secret / STORAGE_SIGNING_SECRET", storageSigningSecret, dev);
+    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+        boolean prod = hasProfile(environment, "prod");
+        boolean dev = !prod && isDevLike(environment);
+        validate("barkwalk.jwt.secret / JWT_SECRET", environment.getProperty("barkwalk.jwt.secret", ""), dev);
+        validate(
+                "barkwalk.storage.signing-secret / STORAGE_SIGNING_SECRET",
+                environment.getProperty("barkwalk.storage.signing-secret", ""),
+                dev);
         if (prod) {
+            String stripeApiKey = environment.getProperty("barkwalk.stripe.api-key", "");
+            String stripeWebhookSecret = environment.getProperty("barkwalk.stripe.webhook-secret", "");
+            String dbPassword = environment.getProperty("spring.datasource.password", "");
+            String brevoApiKey = environment.getProperty("barkwalk.mail.brevo-api-key", "");
+            String mailPassword = environment.getProperty("spring.mail.password", "");
+            boolean mailEnabled = environment.getProperty("barkwalk.mail.enabled", Boolean.class, true);
             requirePresent("barkwalk.stripe.api-key / STRIPE_API_KEY", stripeApiKey);
             requirePresent("barkwalk.stripe.webhook-secret / STRIPE_WEBHOOK_SECRET", stripeWebhookSecret);
             requirePresent("spring.datasource.password / DB_PASSWORD", dbPassword);
@@ -72,16 +55,17 @@ public class SecretStartupValidator implements ApplicationRunner {
         }
     }
 
-    private boolean hasProfile(String expected) {
+    private static boolean hasProfile(ConfigurableEnvironment environment, String expected) {
         for (String profile : environment.getActiveProfiles()) {
             if (expected.equalsIgnoreCase(profile)) {
                 return true;
             }
         }
-        return false;
+        String active = environment.getProperty("spring.profiles.active", "");
+        return active.toLowerCase().contains(expected);
     }
 
-    private boolean isDevLike() {
+    private static boolean isDevLike(ConfigurableEnvironment environment) {
         for (String profile : environment.getActiveProfiles()) {
             if ("dev".equalsIgnoreCase(profile)
                     || "local".equalsIgnoreCase(profile)
@@ -89,7 +73,6 @@ public class SecretStartupValidator implements ApplicationRunner {
                 return true;
             }
         }
-        // Sans profil explicite (souvent local) : tolère les secrets de application-dev via spring.profiles.default.
         if (environment.getActiveProfiles().length == 0) {
             String def = environment.getProperty("spring.profiles.default", "");
             return def.contains("dev") || def.contains("local");

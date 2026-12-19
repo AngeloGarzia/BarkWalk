@@ -27,6 +27,7 @@ public final class PostgresTestcontainers {
         registry.add("spring.docker.compose.enabled", () -> "false");
         registry.add("barkwalk.demo.seed-users", () -> "false");
         registry.add("barkwalk.jwt.secret", () -> "barkwalk-test-secret-key-32chars-min!!");
+        registry.add("barkwalk.storage.signing-secret", () -> "barkwalk-test-media-signing-secret!!");
         registry.add("barkwalk.cors.allowed-origins", () -> "http://localhost:4200");
         registry.add("barkwalk.stripe.webhook-secret", () -> "");
     }
