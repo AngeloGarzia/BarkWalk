@@ -30,6 +30,8 @@ BarkWalk/
 
 ```bash
 docker compose up -d
+# Profil dev explicite : seed démo et secrets de développement.
+# SPRING_PROFILES_ACTIVE=dev   (PowerShell : $env:SPRING_PROFILES_ACTIVE="dev")
 mvn -pl backend spring-boot:run
 cd frontend && npm start
 ```
@@ -100,7 +102,7 @@ Production : un VPS OVH, Docker Compose, Caddy, voir [`docs/DEPLOIEMENT_OVH.md`]
 - Secrets : `deploy/.env` (modèle [`deploy/.env.example`](deploy/.env.example)), jamais commités
 - CI/CD : tag `v*` → [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
 
-Le local reste sur le profil `dev` (seed démo, secrets de développement).
+En production, toujours `SPRING_PROFILES_ACTIVE=prod`. Le profil par défaut `dev` sert au lancement local, mais le validateur de secrets exige un profil `dev`, `local` ou `test` explicite dès qu’un secret est faible ou que le seed démo est demandé.
 
 ## Avant déploiement
 

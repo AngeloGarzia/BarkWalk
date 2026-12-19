@@ -1,0 +1,8 @@
+# Profil des tests automatisés : secrets assez longs, seed démo coupé.
+barkwalk:
+  jwt:
+    secret: barkwalk-test-secret-key-32chars-min!!
+  storage:
+    signing-secret: barkwalk-test-media-signing-secret!!
+  demo:
+    seed-users: false

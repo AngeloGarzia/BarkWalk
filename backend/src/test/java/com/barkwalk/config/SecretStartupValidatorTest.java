@@ -27,6 +27,45 @@ class SecretStartupValidatorTest {
         assertThatCode(() -> validator.postProcessEnvironment(environment, application)).doesNotThrowAnyException();
     }
 
+    @Test
+    void withoutExplicitSafeProfile_rejectsWeakSecret() {
+        MockEnvironment environment = strongEnvironmentWithoutProfile();
+        environment.setProperty("barkwalk.jwt.secret", "barkwalk-dev-secret-key-change-me-32chars-min");
+        environment.setProperty("spring.profiles.default", "dev");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_SECRET");
+    }
+
+    @Test
+    void withoutExplicitSafeProfile_rejectsDemoSeed() {
+        MockEnvironment environment = strongEnvironmentWithoutProfile();
+        environment.setProperty("barkwalk.demo.seed-users", "true");
+        environment.setProperty("spring.profiles.default", "dev");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("seed-users");
+    }
+
+    @Test
+    void explicitDevProfile_allowsWeakSecretsAndSeed() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("dev");
+        environment.setProperty("barkwalk.jwt.secret", "barkwalk-dev-secret-key-change-me-32chars-min");
+        environment.setProperty("barkwalk.storage.signing-secret", "barkwalk-dev-media-signing-secret-change-me");
+        environment.setProperty("barkwalk.demo.seed-users", "true");
+        assertThatCode(() -> validator.postProcessEnvironment(environment, application)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void prod_rejectsDemoSeed() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setProperty("barkwalk.demo.seed-users", "true");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("seed-users");
+    }
+
     private static MockEnvironment prodEnvironment() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
@@ -38,6 +77,15 @@ class SecretStartupValidatorTest {
         environment.setProperty("barkwalk.mail.brevo-api-key", "xkeysib-real-brevo-key");
         environment.setProperty("spring.mail.password", "");
         environment.setProperty("barkwalk.mail.enabled", "true");
+        environment.setProperty("barkwalk.demo.seed-users", "false");
+        return environment;
+    }
+
+    private static MockEnvironment strongEnvironmentWithoutProfile() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setProperty("barkwalk.jwt.secret", "prod-jwt-secret-value-32chars-min!!");
+        environment.setProperty("barkwalk.storage.signing-secret", "prod-storage-signing-secret-value-32");
+        environment.setProperty("barkwalk.demo.seed-users", "false");
         return environment;
     }
 }

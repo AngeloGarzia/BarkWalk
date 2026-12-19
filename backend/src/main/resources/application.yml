@@ -2,7 +2,8 @@ spring:
   application:
     name: barkwalk-backend
   profiles:
-    # Local sans SPRING_PROFILES_ACTIVE → secrets faibles autorisés via application-dev.yml
+    # Local : charger application-dev.yml. Le validateur exige quand même
+    # SPRING_PROFILES_ACTIVE=dev|local|test si un secret est faible ou si le seed est demandé.
     default: dev
   autoconfigure:
     exclude:

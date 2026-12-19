@@ -6,8 +6,9 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
- * Refuse le démarrage si JWT / signature média sont absents ou trop courts hors profil {@code dev}.
- * En profil {@code prod}, refuse aussi les secrets Stripe, base et mail trop faibles ou absents.
+ * Refuse le démarrage si JWT / signature média sont absents ou trop courts hors profil
+ * {@code dev}, {@code local} ou {@code test} explicite. Refuse aussi le seed démo hors de ces profils.
+ * En profil {@code prod}, refuse les secrets Stripe, base et mail trop faibles ou absents.
  * S'exécute avant Flyway / JPA pour échouer tout de suite, même si la base n'est pas joignable.
  */
 public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered {
@@ -22,12 +23,17 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         boolean prod = hasProfile(environment, "prod");
-        boolean dev = !prod && isDevLike(environment);
-        validate("barkwalk.jwt.secret / JWT_SECRET", environment.getProperty("barkwalk.jwt.secret", ""), dev);
+        boolean explicitSafe = hasExplicitSafeProfile(environment);
+        validate("barkwalk.jwt.secret / JWT_SECRET", environment.getProperty("barkwalk.jwt.secret", ""), explicitSafe);
         validate(
                 "barkwalk.storage.signing-secret / STORAGE_SIGNING_SECRET",
                 environment.getProperty("barkwalk.storage.signing-secret", ""),
-                dev);
+                explicitSafe);
+        boolean seedUsers = environment.getProperty("barkwalk.demo.seed-users", Boolean.class, false);
+        if (seedUsers && !explicitSafe) {
+            throw new IllegalStateException(
+                    "barkwalk.demo.seed-users is only allowed with an explicit dev, local or test profile");
+        }
         if (prod) {
             String stripeApiKey = environment.getProperty("barkwalk.stripe.api-key", "");
             String stripeWebhookSecret = environment.getProperty("barkwalk.stripe.webhook-secret", "");
@@ -65,7 +71,7 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
         return active.toLowerCase().contains(expected);
     }
 
-    private static boolean isDevLike(ConfigurableEnvironment environment) {
+    private static boolean hasExplicitSafeProfile(ConfigurableEnvironment environment) {
         for (String profile : environment.getActiveProfiles()) {
             if ("dev".equalsIgnoreCase(profile)
                     || "local".equalsIgnoreCase(profile)
@@ -73,9 +79,17 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
                 return true;
             }
         }
-        if (environment.getActiveProfiles().length == 0) {
-            String def = environment.getProperty("spring.profiles.default", "");
-            return def.contains("dev") || def.contains("local");
+        String active = environment.getProperty("spring.profiles.active", "");
+        if (active == null || active.isBlank()) {
+            return false;
+        }
+        for (String profile : active.split(",")) {
+            String trimmed = profile.trim();
+            if ("dev".equalsIgnoreCase(trimmed)
+                    || "local".equalsIgnoreCase(trimmed)
+                    || "test".equalsIgnoreCase(trimmed)) {
+                return true;
+            }
         }
         return false;
     }
