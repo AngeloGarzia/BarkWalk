@@ -20,7 +20,7 @@
         <aws.sdk.version>2.30.21</aws.sdk.version>
         <bucket4j.version>8.14.0</bucket4j.version>
         <mapstruct.version>1.6.3</mapstruct.version>
-        <testcontainers.version>1.20.5</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
         <jacoco.version>0.8.12</jacoco.version>
         <!-- Seuils bloquants étape 1 CI -->
         <jacoco.bundle.line.minimum>0.80</jacoco.bundle.line.minimum>
