@@ -188,7 +188,7 @@ public class DogService {
         String storageKey = storageService.createObjectKey("dogs/" + dogId, request.filename());
         DogDocument doc = new DogDocument();
         doc.setDogId(dogId);
-        doc.setDocType(request.docType());
+        doc.setDocType(request.docType().name());
         doc.setStorageKey(storageKey);
         doc.setExpiresAt(request.expiresAt());
         doc.setStatus("PENDING");

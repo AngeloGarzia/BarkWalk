@@ -6,6 +6,7 @@ import org.springframework.web.server.ResponseStatusException;
 // Types de cible acceptés pour un signalement.
 public enum ReportTargetType {
     USER,
+    CONVERSATION,
     WALK,
     WALK_PHOTO,
     REVIEW,

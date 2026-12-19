@@ -4,6 +4,7 @@ import com.barkwalk.review.dto.ReviewDtos.ReviewRequest;
 import com.barkwalk.review.dto.ReviewDtos.ReviewResponse;
 import com.barkwalk.review.service.ReviewService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -20,10 +21,10 @@ public class ReviewController {
         return reviewService.create(request);
     }
 
-    public record ReplyBody(String reply) {}
+    public record ReplyBody(@Size(max = 1000) String reply) {}
 
     @PostMapping("/{id}/reply")
-    public ReviewResponse reply(@PathVariable Long id, @RequestBody ReplyBody body) {
+    public ReviewResponse reply(@PathVariable Long id, @Valid @RequestBody ReplyBody body) {
         return reviewService.reply(id, body != null ? body.reply() : null);
     }
 }

@@ -1,9 +1,12 @@
 package com.barkwalk.attendance.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 
@@ -12,16 +15,16 @@ public final class AttendanceDtos {
 
     public record PointRequest(@NotNull Long bookingId, @NotBlank String status) {}
 
-    public record DogNote(@NotNull Long dogId, Integer behaviorScore, String comment) {}
+    public record DogNote(@NotNull Long dogId, Integer behaviorScore, @Size(max = 1000) String comment) {}
 
     public record ReportRequest(
             @NotNull Long walkId,
-            Integer actualDurationMinutes,
-            String routeDone,
+            @Min(1) @Max(720) Integer actualDurationMinutes,
+            @Size(max = 2000) String routeDone,
             String incidentType,
-            String incidentDescription,
+            @Size(max = 1000) String incidentDescription,
             String incidentSeverity,
-            List<DogNote> dogNotes) {}
+            List<@Valid DogNote> dogNotes) {}
 
     public record AttendanceResponse(
             Long id,

@@ -11,4 +11,7 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     long countByTargetTypeAndTargetIdAndDecision(String targetType, Long targetId, String decision);
 
     List<Report> findByReporterIdOrderByCreatedAtDesc(Long reporterId);
+
+    boolean existsByReporterIdAndTargetTypeAndTargetIdAndStatus(
+            Long reporterId, String targetType, Long targetId, String status);
 }

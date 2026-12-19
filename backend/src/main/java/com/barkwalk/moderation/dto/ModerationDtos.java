@@ -2,12 +2,14 @@ package com.barkwalk.moderation.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 public final class ModerationDtos {
     private ModerationDtos() {}
 
-    public record CreateReportRequest(@NotBlank String targetType, @NotNull Long targetId, @NotBlank String reason) {}
+    public record CreateReportRequest(
+            @NotBlank String targetType, @NotNull Long targetId, @NotBlank @Size(max = 1000) String reason) {}
 
     public record DecideRequest(@NotBlank String decision) {}
 

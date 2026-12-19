@@ -3,6 +3,7 @@ package com.barkwalk.review.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 public final class ReviewDtos {
@@ -12,7 +13,7 @@ public final class ReviewDtos {
             @NotNull Long walkId,
             @NotNull Long targetUserId,
             @Min(1) @Max(5) int rating,
-            String comment) {}
+            @Size(max = 1000) String comment) {}
 
     public record ReviewResponse(
             Long id,
@@ -30,7 +31,7 @@ public final class ReviewDtos {
     public record WalkRatingRequest(
             @NotNull Long walkId,
             @Min(1) @Max(5) int rating,
-            String comment) {}
+            @Size(max = 1000) String comment) {}
 
     public record WalkRatingResponse(
             Long id,

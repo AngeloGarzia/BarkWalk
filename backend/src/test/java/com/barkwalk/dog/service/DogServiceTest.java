@@ -16,6 +16,7 @@ import com.barkwalk.dog.repository.DogDocumentRepository;
 import com.barkwalk.dog.repository.DogPhotoRepository;
 import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.dog.dto.DogDtos.DogRequest;
+import com.barkwalk.dog.dto.DocType;
 import com.barkwalk.dog.dto.DogDtos.DocumentRequest;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StoredImage;
@@ -268,7 +269,8 @@ class DogServiceTest {
                 .thenReturn("dogs/5/uuid-vaccine.pdf");
         when(storageService.signedPutUrl("dogs/5/uuid-vaccine.pdf")).thenReturn("https://put");
         when(storageService.signedGetUrl("dogs/5/uuid-vaccine.pdf")).thenReturn("https://signed");
-        var doc = dogService.addDocument(5L, new DocumentRequest("VACCINE", "vaccine.pdf", LocalDate.now().plusYears(1)));
+        var doc = dogService.addDocument(
+                5L, new DocumentRequest(DocType.VACCINATION, "vaccine.pdf", LocalDate.now().plusYears(1)));
         assertThat(doc.signedUrl()).isEqualTo("https://signed");
         assertThat(doc.uploadUrl()).isEqualTo("https://put");
 

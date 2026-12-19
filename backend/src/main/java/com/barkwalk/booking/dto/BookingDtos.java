@@ -1,11 +1,12 @@
 package com.barkwalk.booking.dto;
 
+import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 
 public final class BookingDtos {
     private BookingDtos() {}
 
-    public record BookingRequest(Long walkId, Long dogId, boolean communityAck, boolean trial) {}
+    public record BookingRequest(@NotNull Long walkId, @NotNull Long dogId, boolean communityAck, boolean trial) {}
 
     public record BookingResponse(
             Long id,

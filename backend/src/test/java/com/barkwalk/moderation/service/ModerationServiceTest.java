@@ -35,6 +35,14 @@ class ModerationServiceTest {
     @Mock private AuditService auditService;
     @Mock private CommunityOrgService communityOrgService;
     @Mock private com.barkwalk.walk.service.WalkPhotoService walkPhotoService;
+    @Mock private com.barkwalk.user.repository.UserRepository userRepository;
+    @Mock private com.barkwalk.walk.repository.WalkRepository walkRepository;
+    @Mock private com.barkwalk.walk.repository.WalkPhotoRepository walkPhotoRepository;
+    @Mock private com.barkwalk.review.repository.ReviewRepository reviewRepository;
+    @Mock private com.barkwalk.messaging.repository.ConversationRepository conversationRepository;
+    @Mock private com.barkwalk.messaging.repository.MessageRepository messageRepository;
+    @Mock private com.barkwalk.dog.repository.DogRepository dogRepository;
+    @Mock private com.barkwalk.user.repository.ProfileRepository profileRepository;
 
     @InjectMocks
     private ModerationService moderationService;
@@ -52,6 +60,9 @@ class ModerationServiceTest {
     /** Crée un signalement avec le statut OPEN et l'identifiant du rapporteur courant. */
     @Test
     void create_savesReportWithOpenStatus() {
+        when(userRepository.existsById(5L)).thenReturn(true);
+        when(reportRepository.existsByReporterIdAndTargetTypeAndTargetIdAndStatus(10L, "USER", 5L, "OPEN"))
+                .thenReturn(false);
         when(reportRepository.save(any(Report.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ReportResponse response = moderationService.create(
@@ -109,6 +120,38 @@ class ModerationServiceTest {
         moderationService.decide(3L, new DecideRequest("VALIDATED"));
 
         verify(communityOrgService, never()).evaluateRevocation(any());
+    }
+
+    @Test
+    void create_missingTargetReturnsNotFound() {
+        when(userRepository.existsById(5L)).thenReturn(false);
+        assertThatThrownBy(() -> moderationService.create(new CreateReportRequest("USER", 5L, "motif")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void create_duplicateOpenReportConflicts() {
+        when(userRepository.existsById(5L)).thenReturn(true);
+        when(reportRepository.existsByReporterIdAndTargetTypeAndTargetIdAndStatus(10L, "USER", 5L, "OPEN"))
+                .thenReturn(true);
+        assertThatThrownBy(() -> moderationService.create(new CreateReportRequest("USER", 5L, "motif")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void decide_closedReportConflicts() {
+        Report report = report(1L, 9L, "WALK", 20L, "CLOSED");
+        when(reportRepository.findById(1L)).thenReturn(Optional.of(report));
+        assertThatThrownBy(() -> moderationService.decide(1L, new DecideRequest("REJECTED")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
     }
 
     @Test
