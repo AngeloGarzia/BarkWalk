@@ -48,6 +48,8 @@ management:
 barkwalk:
   cors:
     allowed-origins: ${APP_PUBLIC_URL}
+  app:
+    public-url: ${APP_PUBLIC_URL}
   jwt:
     secret: ${JWT_SECRET}
   storage:

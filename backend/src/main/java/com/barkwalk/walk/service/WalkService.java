@@ -1,6 +1,7 @@
 package com.barkwalk.walk.service;
 
 import com.barkwalk.admin.service.BusinessSettingsService;
+import com.barkwalk.auth.EmailVerificationService;
 import com.barkwalk.booking.domain.Booking;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.booking.repository.WaitlistEntryRepository;
@@ -64,6 +65,7 @@ public class WalkService {
     private final WalkRatingRepository walkRatingRepository;
     private final WalkPhotoService walkPhotoService;
     private final MessagingService messagingService;
+    private final EmailVerificationService emailVerificationService;
 
     public WalkService(
             WalkRepository walkRepository,
@@ -80,7 +82,8 @@ public class WalkService {
             WaitlistEntryRepository waitlistEntryRepository,
             WalkRatingRepository walkRatingRepository,
             WalkPhotoService walkPhotoService,
-            MessagingService messagingService) {
+            MessagingService messagingService,
+            EmailVerificationService emailVerificationService) {
         this.walkRepository = walkRepository;
         this.meetingPointRepository = meetingPointRepository;
         this.cityRepository = cityRepository;
@@ -96,6 +99,7 @@ public class WalkService {
         this.walkRatingRepository = walkRatingRepository;
         this.walkPhotoService = walkPhotoService;
         this.messagingService = messagingService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @Transactional(readOnly = true)
@@ -125,6 +129,7 @@ public class WalkService {
     public WalkResponse create(WalkCreateRequest request) {
         var principal = SecurityUtils.currentUser();
         boolean admin = principal.getRoles().contains(Role.ADMIN);
+        emailVerificationService.requireVerified(principal.getId());
 
         assertCreatePayload(request);
         assertCanPublishWalkType(request.walkType(), request.walkerId());
@@ -402,6 +407,7 @@ public class WalkService {
         Walk source = walkRepository
                 .findById(sourceWalkId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        emailVerificationService.requireVerified(SecurityUtils.currentUserId());
         requireCreatorOrAdmin(source);
 
         boolean past = source.getArchivedAt() != null

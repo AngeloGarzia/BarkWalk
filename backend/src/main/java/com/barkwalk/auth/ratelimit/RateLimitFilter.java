@@ -39,7 +39,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         if (path.startsWith("/api/auth/login")
                 || path.startsWith("/api/auth/register")
-                || path.startsWith("/api/auth/magic-link")) {
+                || path.startsWith("/api/auth/magic-link")
+                || path.startsWith("/api/auth/magic-login")
+                || path.startsWith("/api/auth/resend-verification")
+                || path.startsWith("/api/auth/forgot-password")
+                || path.startsWith("/api/auth/reset-password")
+                || path.startsWith("/api/auth/verify-email")) {
             String key = clientKey(request) + ":" + path;
             if (!bucket(key).tryConsume(1)) {
                 response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());

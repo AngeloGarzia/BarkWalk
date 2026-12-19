@@ -9,7 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.barkwalk.auth.LegalProperties;
+import com.barkwalk.auth.domain.AuthTokenType;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
@@ -23,6 +23,7 @@ import com.barkwalk.user.repository.RefreshTokenRepository;
 import com.barkwalk.user.repository.UserRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,8 @@ import org.springframework.web.server.ResponseStatusException;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
+    private static final String PASSWORD = "Secret12chars!";
+
     @Mock
     private UserRepository userRepository;
     @Mock
@@ -54,6 +57,8 @@ class AuthServiceTest {
     private AuthenticationManager authenticationManager;
     @Mock
     private LegalProperties legalProperties;
+    @Mock
+    private AuthTokenService authTokenService;
 
     @InjectMocks
     private AuthService authService;
@@ -67,7 +72,7 @@ class AuthServiceTest {
     // Refuse l'enregistrement sans acceptation des CGU.
     @Test
     void register_rejectsWhenCguNotAccepted() {
-        var req = new RegisterRequest("Ada@Example.com", "Secret1!", "Ada", "Lovelace", 1L, false);
+        var req = new RegisterRequest("Ada@Example.com", PASSWORD, "Ada", "Lovelace", 1L, false);
         assertThatThrownBy(() -> authService.register(req))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
@@ -96,7 +101,7 @@ class AuthServiceTest {
         when(legalProperties.getTermsVersion()).thenReturn("2026-12");
 
         TokenResponse tokens =
-                authService.register(new RegisterRequest("Ada@Example.com", "Secret1!", "Ada", "Lovelace", 1L, true));
+                authService.register(new RegisterRequest("Ada@Example.com", PASSWORD, "Ada", "Lovelace", 1L, true));
 
         assertThat(tokens.accessToken()).isEqualTo("access.jwt");
         assertThat(tokens.refreshToken()).isNotBlank();
@@ -104,6 +109,7 @@ class AuthServiceTest {
         verify(userRepository).save(userCap.capture());
         assertThat(userCap.getValue().getEmail()).isEqualTo("ada@example.com");
         verify(profileRepository).save(any(Profile.class));
+        verify(authTokenService).sendEmailVerification(any(User.class));
     }
 
     // Enregistre l'horodatage et la version des CGU acceptées.
@@ -127,7 +133,7 @@ class AuthServiceTest {
         when(profileRepository.save(any(Profile.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Instant before = Instant.now();
-        authService.register(new RegisterRequest("pat@example.com", "Secret1!", "Pat", "Martin", 1L, true));
+        authService.register(new RegisterRequest("pat@example.com", PASSWORD, "Pat", "Martin", 1L, true));
         Instant after = Instant.now();
 
         ArgumentCaptor<User> userCap = ArgumentCaptor.forClass(User.class);
@@ -141,7 +147,7 @@ class AuthServiceTest {
     void register_conflictWhenEmailExists() {
         when(userRepository.existsByEmailIgnoreCase("ada@example.com")).thenReturn(true);
         assertThatThrownBy(() -> authService.register(
-                        new RegisterRequest("ada@example.com", "Secret1!", "Ada", "Lovelace", 1L, true)))
+                        new RegisterRequest("ada@example.com", PASSWORD, "Ada", "Lovelace", 1L, true)))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -155,7 +161,7 @@ class AuthServiceTest {
         User user = user(7L, "user@example.com", Set.of(Role.USER));
         when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
 
-        TokenResponse tokens = authService.login(new LoginRequest("user@example.com", "Secret1!"));
+        TokenResponse tokens = authService.login(new LoginRequest("user@example.com", PASSWORD));
         assertThat(tokens.tokenType()).isEqualTo("Bearer");
         verify(authenticationManager).authenticate(any());
     }
@@ -167,7 +173,7 @@ class AuthServiceTest {
         user.setLockedUntil(Instant.now().plus(10, ChronoUnit.MINUTES));
         when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "Secret1!")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", PASSWORD)))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> {
                     ResponseStatusException rse = (ResponseStatusException) ex;
@@ -185,7 +191,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("bad"));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "Wrong!")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "WrongPassword!")))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -273,13 +279,35 @@ class AuthServiceTest {
         assertThat(stored.isRevoked()).isTrue();
     }
 
-    // Stub magic-link : pas d'exception et pas d'énumération via le repository.
+    // Magic-link : n'envoie rien si l'e-mail est inconnu.
     @Test
     void magicLink_doesNotThrowWhenUnknownEmail() {
+        when(userRepository.findByEmailIgnoreCase("ghost@example.com")).thenReturn(Optional.empty());
         authService.requestMagicLink("ghost@example.com");
         authService.requestMagicLink(" ");
         authService.requestMagicLink(null);
-        verify(userRepository, never()).findByEmailIgnoreCase(anyString());
+        verify(authTokenService, never()).sendMagicLogin(any());
+    }
+
+    @Test
+    void resetPassword_revokesRefreshTokensAndUnlocks() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        user.setLockedUntil(Instant.now().plus(10, ChronoUnit.MINUTES));
+        user.setFailedLoginAttempts(3);
+        RefreshToken refresh = new RefreshToken();
+        refresh.setRevoked(false);
+        when(authTokenService.consume("raw-reset", AuthTokenType.PASSWORD_RESET)).thenReturn(user);
+        when(passwordEncoder.encode(PASSWORD)).thenReturn("new-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(refreshTokenRepository.findByUserIdAndRevokedFalse(7L)).thenReturn(List.of(refresh));
+        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        authService.resetPassword("raw-reset", PASSWORD);
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-hash");
+        assertThat(user.getLockedUntil()).isNull();
+        assertThat(user.getFailedLoginAttempts()).isZero();
+        assertThat(refresh.isRevoked()).isTrue();
     }
 
     private static User user(long id, String email, Set<Role> roles) {

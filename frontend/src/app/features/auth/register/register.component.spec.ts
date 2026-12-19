@@ -61,7 +61,7 @@ describe('RegisterComponent', () => {
       firstName: 'Camille',
       lastName: 'Martin',
       email: 'membre@example.com',
-      password: 'Password1!',
+      password: 'Password12!!',
       acceptTerms: true,
     });
     expect(comp.form.valid).toBe(true);
@@ -74,7 +74,7 @@ describe('RegisterComponent', () => {
       firstName: 'Camille',
       lastName: 'Martin',
       email: 'membre@example.com',
-      password: 'Password1!',
+      password: 'Password12!!',
       acceptTerms: false,
     });
     fixture.detectChanges();
@@ -107,7 +107,7 @@ describe('RegisterComponent', () => {
       firstName: 'Camille',
       lastName: 'Martin',
       email: 'membre@example.com',
-      password: 'Password1!',
+      password: 'Password12!!',
       acceptTerms: true,
     });
     fixture.detectChanges();

@@ -63,6 +63,10 @@ class MessagingServiceTest {
     private WalkerProfileRepository walkerProfileRepository;
     @Mock
     private BusinessSettingsService businessSettingsService;
+    @Mock
+    private com.barkwalk.auth.EmailVerificationService emailVerificationService;
+    @Mock
+    private com.barkwalk.moderation.repository.ReportRepository reportRepository;
 
     @InjectMocks
     private MessagingService messagingService;

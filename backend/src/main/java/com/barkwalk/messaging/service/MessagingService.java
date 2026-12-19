@@ -2,6 +2,7 @@ package com.barkwalk.messaging.service;
 
 import com.barkwalk.admin.BusinessSettingsKeys;
 import com.barkwalk.admin.service.BusinessSettingsService;
+import com.barkwalk.auth.EmailVerificationService;
 import com.barkwalk.common.AuditService;
 import com.barkwalk.common.PrivacyService;
 import com.barkwalk.common.Role;
@@ -52,6 +53,7 @@ public class MessagingService {
     private final WalkerProfileRepository walkerProfileRepository;
     private final BusinessSettingsService businessSettingsService;
     private final ReportRepository reportRepository;
+    private final EmailVerificationService emailVerificationService;
 
     public MessagingService(
             ConversationRepository conversationRepository,
@@ -64,7 +66,8 @@ public class MessagingService {
             WalkRepository walkRepository,
             WalkerProfileRepository walkerProfileRepository,
             BusinessSettingsService businessSettingsService,
-            ReportRepository reportRepository) {
+            ReportRepository reportRepository,
+            EmailVerificationService emailVerificationService) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
@@ -76,6 +79,7 @@ public class MessagingService {
         this.walkerProfileRepository = walkerProfileRepository;
         this.businessSettingsService = businessSettingsService;
         this.reportRepository = reportRepository;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @Transactional(readOnly = true)
@@ -96,6 +100,7 @@ public class MessagingService {
     @Transactional
     public ConversationResponse create(CreateConversationRequest request) {
         Long me = SecurityUtils.currentUserId();
+        emailVerificationService.requireVerified(me);
         String type = normalizeType(request.type());
         List<Long> members = new ArrayList<>(new LinkedHashSet<>(request.memberIds()));
         if (!members.contains(me)) {
@@ -139,6 +144,7 @@ public class MessagingService {
     @Transactional
     public ConversationResponse openDirect(OpenDirectRequest request) {
         Long me = SecurityUtils.currentUserId();
+        emailVerificationService.requireVerified(me);
         if (request.userId() == null || request.userId().equals(me)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid recipient");
         }
@@ -206,6 +212,7 @@ public class MessagingService {
 
     @Transactional
     public MessageResponse post(Long conversationId, MessageRequest request) {
+        emailVerificationService.requireVerified(SecurityUtils.currentUserId());
         ensureMember(conversationId);
         Conversation conversation = conversationRepository
                 .findById(conversationId)

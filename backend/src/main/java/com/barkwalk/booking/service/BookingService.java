@@ -6,6 +6,7 @@ import com.barkwalk.booking.domain.WaitlistEntry;
 import com.barkwalk.booking.dto.BookingDtos.BookingRequest;
 import com.barkwalk.booking.dto.BookingDtos.BookingResponse;
 import com.barkwalk.admin.service.BusinessSettingsService;
+import com.barkwalk.auth.EmailVerificationService;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.booking.repository.WaitlistEntryRepository;
 import com.barkwalk.common.NotificationService;
@@ -45,6 +46,7 @@ public class BookingService {
     private final WaitlistService waitlistService;
     private final BookingResponseFactory bookingResponseFactory;
     private final MessagingService messagingService;
+    private final EmailVerificationService emailVerificationService;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -59,7 +61,8 @@ public class BookingService {
             WalkerProfileRepository walkerProfileRepository,
             @Lazy WaitlistService waitlistService,
             BookingResponseFactory bookingResponseFactory,
-            MessagingService messagingService) {
+            MessagingService messagingService,
+            EmailVerificationService emailVerificationService) {
         this.bookingRepository = bookingRepository;
         this.waitlistEntryRepository = waitlistEntryRepository;
         this.walkRepository = walkRepository;
@@ -73,6 +76,7 @@ public class BookingService {
         this.waitlistService = waitlistService;
         this.bookingResponseFactory = bookingResponseFactory;
         this.messagingService = messagingService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     // Verrouille la balade le temps de contrôler capacité et doublons (évite le surbooking).
@@ -80,6 +84,7 @@ public class BookingService {
     @Transactional(noRollbackFor = WalkFullWaitlistedException.class)
     public BookingResponse create(BookingRequest request) {
         Long userId = SecurityUtils.currentUserId();
+        emailVerificationService.requireVerified(userId);
         Walk walk = walkRepository.findByIdForUpdate(request.walkId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Walk not found"));
         if (!"PUBLISHED".equals(walk.getStatus())) {

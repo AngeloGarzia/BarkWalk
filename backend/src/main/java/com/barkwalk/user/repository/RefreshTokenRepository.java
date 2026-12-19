@@ -13,5 +13,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     List<RefreshToken> findByFamilyId(java.util.UUID familyId);
 
+    List<RefreshToken> findByUserIdAndRevokedFalse(Long userId);
+
     void deleteByUserId(Long userId);
 }

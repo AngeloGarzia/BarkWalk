@@ -36,7 +36,7 @@ import { AuthService } from '../../../core/auth.service';
               formControlName="password"
               type="password"
               autocomplete="new-password"
-              placeholder="8 caractères minimum"
+              placeholder="12 caractères minimum"
             />
           </label>
           <label class="check">
@@ -185,7 +185,7 @@ export class RegisterComponent {
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(8)]],
+    password: ['', [Validators.required, Validators.minLength(12)]],
     acceptTerms: [false, Validators.requiredTrue],
   });
 

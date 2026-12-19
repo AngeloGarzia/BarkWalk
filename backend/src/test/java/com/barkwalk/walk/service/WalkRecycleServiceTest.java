@@ -69,6 +69,8 @@ class WalkRecycleServiceTest {
     private WalkPhotoService walkPhotoService;
     @Mock
     private MessagingService messagingService;
+    @Mock
+    private com.barkwalk.auth.EmailVerificationService emailVerificationService;
     @Spy
     private WalkDifficultyCalculator difficultyCalculator = new WalkDifficultyCalculator();
 

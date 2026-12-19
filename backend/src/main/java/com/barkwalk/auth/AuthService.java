@@ -1,5 +1,6 @@
 package com.barkwalk.auth;
 
+import com.barkwalk.auth.domain.AuthTokenType;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,6 +33,10 @@ import org.springframework.web.server.ResponseStatusException;
 // leur empreinte.
 @Service
 public class AuthService {
+    private static final int MAX_FAILED_LOGINS = 5;
+    private static final long LOCK_MINUTES = 15;
+    private static final int MAX_PASSWORD_BYTES = 72;
+
     private final UserRepository userRepository;
     private final ProfileRepository profileRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -38,6 +44,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
     private final LegalProperties legalProperties;
+    private final AuthTokenService authTokenService;
 
     public AuthService(
             UserRepository userRepository,
@@ -46,7 +53,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             AuthenticationManager authenticationManager,
-            LegalProperties legalProperties) {
+            LegalProperties legalProperties,
+            AuthTokenService authTokenService) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -54,6 +62,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.authenticationManager = authenticationManager;
         this.legalProperties = legalProperties;
+        this.authTokenService = authTokenService;
     }
 
     // Crée le compte et le profil associé. L'e-mail est normalisé avant stockage.
@@ -62,6 +71,7 @@ public class AuthService {
         if (!request.acceptTerms()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terms must be accepted");
         }
+        assertPasswordBytes(request.password());
         if (userRepository.existsByEmailIgnoreCase(request.email())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         }
@@ -84,11 +94,9 @@ public class AuthService {
         profile.setCommunityOrgStatus("NONE");
         profile.setReviewStatus("VALIDATED");
         profileRepository.save(profile);
+        authTokenService.sendEmailVerification(user);
         return issueTokens(user);
     }
-
-    private static final int MAX_FAILED_LOGINS = 5;
-    private static final long LOCK_MINUTES = 15;
 
     @Transactional
     public TokenResponse login(LoginRequest request) {
@@ -164,11 +172,88 @@ public class AuthService {
                 .ifPresent(t -> t.setRevoked(true));
     }
 
+    @Transactional
     public void requestMagicLink(String email) {
-        // Stub anti-énumération : même réponse que l’email existe ou non.
-        // Prod : persister un token + envoi Brevo/Mailhog pour `email`.
         if (email == null || email.isBlank()) {
             return;
+        }
+        userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).ifPresent(user -> {
+            if (user.isEnabled() && !user.isDeleted()) {
+                authTokenService.sendMagicLogin(user);
+            }
+        });
+    }
+
+    @Transactional
+    public void verifyEmail(String rawToken) {
+        User user = authTokenService.consume(rawToken, AuthTokenType.EMAIL_VERIFY);
+        user.setEmailVerified(true);
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public void resendVerification(String email) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).ifPresent(user -> {
+            if (!user.isEmailVerified() && user.isEnabled() && !user.isDeleted()) {
+                authTokenService.sendEmailVerification(user);
+            }
+        });
+    }
+
+    @Transactional
+    public void forgotPassword(String email) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).ifPresent(user -> {
+            if (user.isEnabled() && !user.isDeleted() && user.getPasswordHash() != null) {
+                authTokenService.sendPasswordReset(user);
+            }
+        });
+    }
+
+    @Transactional
+    public void resetPassword(String rawToken, String newPassword) {
+        assertPasswordBytes(newPassword);
+        User user = authTokenService.consume(rawToken, AuthTokenType.PASSWORD_RESET);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+        revokeAllRefreshTokens(user.getId());
+    }
+
+    @Transactional
+    public TokenResponse magicLogin(String rawToken) {
+        User user = authTokenService.consume(rawToken, AuthTokenType.MAGIC_LOGIN);
+        if (!user.isEnabled() || user.isDeleted()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        }
+        user.setEmailVerified(true);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        user.setLastLoginAt(Instant.now());
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+        return issueTokens(user);
+    }
+
+    private void revokeAllRefreshTokens(Long userId) {
+        List<RefreshToken> tokens = refreshTokenRepository.findByUserIdAndRevokedFalse(userId);
+        for (RefreshToken token : tokens) {
+            token.setRevoked(true);
+            refreshTokenRepository.save(token);
+        }
+    }
+
+    private static void assertPasswordBytes(String password) {
+        if (password == null || password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mot de passe trop long");
         }
     }
 

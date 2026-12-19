@@ -65,6 +65,8 @@ management:
 barkwalk:
   cors:
     allowed-origins: http://localhost:4200
+  app:
+    public-url: ${APP_PUBLIC_URL:http://localhost:4200}
   jwt:
     # Pas de défaut ici : fourni par application-dev.yml ou JWT_SECRET (obligatoire hors dev).
     secret: ${JWT_SECRET:}

@@ -20,6 +20,26 @@ export const routes: Routes = [
       import('./features/auth/register/register.component').then(m => m.RegisterComponent),
   },
   {
+    path: 'auth/verify',
+    loadComponent: () =>
+      import('./features/auth/verify-email/verify-email.component').then(m => m.VerifyEmailComponent),
+  },
+  {
+    path: 'auth/forgot-password',
+    loadComponent: () =>
+      import('./features/auth/forgot-password/forgot-password.component').then(m => m.ForgotPasswordComponent),
+  },
+  {
+    path: 'auth/reset',
+    loadComponent: () =>
+      import('./features/auth/reset-password/reset-password.component').then(m => m.ResetPasswordComponent),
+  },
+  {
+    path: 'auth/magic',
+    loadComponent: () =>
+      import('./features/auth/magic-login/magic-login.component').then(m => m.MagicLoginComponent),
+  },
+  {
     path: 'legal/confidentialite',
     loadComponent: () =>
       import('./features/legal/confidentialite.component').then(m => m.ConfidentialiteComponent),

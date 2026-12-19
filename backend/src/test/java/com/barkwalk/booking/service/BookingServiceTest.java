@@ -66,6 +66,8 @@ class BookingServiceTest {
     private BookingResponseFactory bookingResponseFactory;
     @Mock
     private MessagingService messagingService;
+    @Mock
+    private com.barkwalk.auth.EmailVerificationService emailVerificationService;
 
     @InjectMocks
     private BookingService bookingService;

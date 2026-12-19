@@ -1,5 +1,6 @@
 package com.barkwalk.config;
 
+import com.barkwalk.auth.AppPublicUrlProperties;
 import com.barkwalk.auth.LegalProperties;
 import com.barkwalk.auth.jwt.JwtProperties;
 import com.barkwalk.common.MailProperties;
@@ -19,7 +20,8 @@ import org.springframework.web.client.RestClient;
     JwtProperties.class,
     MailProperties.class,
     LegalProperties.class,
-    RetentionProperties.class
+    RetentionProperties.class,
+    AppPublicUrlProperties.class
 })
 public class AppConfig {
 

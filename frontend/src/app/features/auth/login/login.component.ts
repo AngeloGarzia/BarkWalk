@@ -29,6 +29,9 @@ import { AuthService } from '../../../core/auth.service';
           </button>
         </form>
         <p class="auth-link">
+          <a routerLink="/auth/forgot-password">Mot de passe oublié&nbsp;?</a>
+        </p>
+        <p class="auth-link">
           Pas encore inscrit&nbsp;? <a routerLink="/register">Créer un compte</a>
         </p>
         <div class="demo-hint">

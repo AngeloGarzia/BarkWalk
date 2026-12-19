@@ -1,0 +1,116 @@
+package com.barkwalk.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.barkwalk.auth.domain.AuthToken;
+import com.barkwalk.auth.domain.AuthTokenType;
+import com.barkwalk.auth.repository.AuthTokenRepository;
+import com.barkwalk.common.EmailSender;
+import com.barkwalk.user.domain.User;
+import com.barkwalk.user.repository.UserRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+@ExtendWith(MockitoExtension.class)
+class AuthTokenServiceTest {
+
+    @Mock
+    private AuthTokenRepository authTokenRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private EmailSender emailSender;
+
+    private AuthTokenService authTokenService;
+
+    @BeforeEach
+    void setUp() {
+        AppPublicUrlProperties props = new AppPublicUrlProperties();
+        props.setPublicUrl("http://localhost:4200");
+        authTokenService = new AuthTokenService(authTokenRepository, userRepository, emailSender, props);
+    }
+
+    @Test
+    void consume_rejectsExpiredToken() {
+        AuthToken stored = token("abc", AuthTokenType.EMAIL_VERIFY, Instant.now().minus(1, ChronoUnit.HOURS), null);
+        when(authTokenRepository.findByTokenHash(AuthTokenService.sha256("raw"))).thenReturn(Optional.of(stored));
+
+        assertThatThrownBy(() -> authTokenService.consume("raw", AuthTokenType.EMAIL_VERIFY))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void consume_rejectsReusedToken() {
+        AuthToken stored =
+                token("abc", AuthTokenType.EMAIL_VERIFY, Instant.now().plus(1, ChronoUnit.HOURS), Instant.now());
+        when(authTokenRepository.findByTokenHash(AuthTokenService.sha256("raw"))).thenReturn(Optional.of(stored));
+
+        assertThatThrownBy(() -> authTokenService.consume("raw", AuthTokenType.EMAIL_VERIFY))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void consume_rejectsForgedToken() {
+        when(authTokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> authTokenService.consume("forged", AuthTokenType.PASSWORD_RESET))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void sendEmailVerification_storesHashOnly() {
+        User user = new User();
+        setId(user, 4L);
+        user.setEmail("ada@example.com");
+        when(authTokenRepository.findByUserIdAndTypeAndUsedAtIsNull(4L, AuthTokenType.EMAIL_VERIFY))
+                .thenReturn(List.of());
+        when(authTokenRepository.save(any(AuthToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        authTokenService.sendEmailVerification(user);
+
+        ArgumentCaptor<AuthToken> cap = ArgumentCaptor.forClass(AuthToken.class);
+        verify(authTokenRepository).save(cap.capture());
+        assertThat(cap.getValue().getTokenHash()).hasSize(64);
+        assertThat(cap.getValue().getType()).isEqualTo(AuthTokenType.EMAIL_VERIFY);
+        verify(emailSender).send(org.mockito.ArgumentMatchers.eq("ada@example.com"), any(), any());
+    }
+
+    private static AuthToken token(String hash, AuthTokenType type, Instant expires, Instant usedAt) {
+        AuthToken token = new AuthToken();
+        token.setUserId(1L);
+        token.setType(type);
+        token.setTokenHash(hash);
+        token.setExpiresAt(expires);
+        token.setUsedAt(usedAt);
+        return token;
+    }
+
+    private static void setId(User user, long id) {
+        try {
+            var f = User.class.getDeclaredField("id");
+            f.setAccessible(true);
+            f.set(user, id);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

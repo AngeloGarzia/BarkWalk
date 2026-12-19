@@ -153,6 +153,30 @@ export class AuthService {
       .pipe(tap((res) => this.store(res)));
   }
 
+  verifyEmail(token: string): Observable<void> {
+    return this.http.post<void>('/api/auth/verify-email', { token });
+  }
+
+  resendVerification(email: string): Observable<void> {
+    return this.http.post<void>('/api/auth/resend-verification', { email });
+  }
+
+  forgotPassword(email: string): Observable<void> {
+    return this.http.post<void>('/api/auth/forgot-password', { email });
+  }
+
+  resetPassword(token: string, password: string): Observable<void> {
+    return this.http.post<void>('/api/auth/reset-password', { token, password });
+  }
+
+  requestMagicLink(email: string): Observable<void> {
+    return this.http.post<void>('/api/auth/magic-link', { email });
+  }
+
+  magicLogin(token: string): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>('/api/auth/magic-login', { token }).pipe(tap((res) => this.store(res)));
+  }
+
   refreshSession(): Observable<AuthResponse> {
     if (!this.refresh$) {
       const refreshToken = this.getRefreshToken();
