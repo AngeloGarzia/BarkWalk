@@ -1,0 +1,245 @@
+package com.barkwalk.payment.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.barkwalk.support.PostgresTestcontainers;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+// Webhook signé : confirmation de réservation / adhésion, rejet, idempotence.
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers(disabledWithoutDocker = true)
+class PaymentWebhookFlowIT {
+
+    private static final String SECRET = "whsec_flow_secret";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = PostgresTestcontainers.create();
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry registry) {
+        PostgresTestcontainers.register(registry, POSTGRES);
+        registry.add("barkwalk.stripe.webhook-secret", () -> SECRET);
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private long bookingId;
+    private long membershipId;
+    private long userId;
+
+    @BeforeEach
+    void seedPendingPaymentGraph() {
+        long cityId = jdbc.queryForObject("SELECT id FROM cities WHERE postal_code = '69001' LIMIT 1", Long.class);
+        userId = insertUser("payer-" + UUID.randomUUID() + "@example.com");
+        jdbc.update(
+                "INSERT INTO profiles (user_id, first_name, last_name, city_id) VALUES (?, 'Pat', 'Compte', ?)",
+                userId,
+                cityId);
+        long walkerUserId = insertUser("walker-" + UUID.randomUUID() + "@example.com");
+        jdbc.update(
+                "INSERT INTO profiles (user_id, first_name, last_name, city_id) VALUES (?, 'Sam', 'Walker', ?)",
+                walkerUserId,
+                cityId);
+        long walkerProfileId = jdbc.queryForObject(
+                """
+                INSERT INTO walker_profiles (user_id, walker_type, status)
+                VALUES (?, 'STAFF', 'VALIDATED') RETURNING id
+                """,
+                Long.class,
+                walkerUserId);
+        long meetingPointId = jdbc.queryForObject(
+                """
+                INSERT INTO meeting_points (city_id, name, address, lat, lng)
+                VALUES (?, 'Parc webhook', '1 rue test', 45.78, 4.85) RETURNING id
+                """,
+                Long.class,
+                cityId);
+        long dogId = jdbc.queryForObject(
+                """
+                INSERT INTO dogs (
+                    owner_id, name, breed, sex, size_category, energy_level,
+                    sociability_dogs, sociability_humans, dossier_status)
+                VALUES (?, 'Rex', 'Berger', 'MALE', 'LARGE', 'HIGH', 'GOOD', 'GOOD', 'VALIDATED')
+                RETURNING id
+                """,
+                Long.class,
+                userId);
+        long walkId = jdbc.queryForObject(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, walker_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'STAFF_GUIDED', ?, ?, 60, 6, 2000, ?, 'PUBLISHED',
+                        ARRAY['LARGE']::text[], ARRAY['HIGH']::text[])
+                RETURNING id
+                """,
+                Long.class,
+                cityId,
+                meetingPointId,
+                "Walk " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)),
+                walkerProfileId);
+        bookingId = jdbc.queryForObject(
+                """
+                INSERT INTO bookings (walk_id, user_id, dog_id, status, price_cents, payment_required)
+                VALUES (?, ?, ?, 'PENDING_PAYMENT', 2000, TRUE) RETURNING id
+                """,
+                Long.class,
+                walkId,
+                userId,
+                dogId);
+        long planId = jdbc.queryForObject(
+                "SELECT id FROM membership_plans WHERE code = 'MONTHLY'", Long.class);
+        membershipId = jdbc.queryForObject(
+                """
+                INSERT INTO memberships (user_id, plan_id, status)
+                VALUES (?, ?, 'INCOMPLETE') RETURNING id
+                """,
+                Long.class,
+                userId,
+                planId);
+    }
+
+    @Test
+    void validSignature_confirmsBooking() throws Exception {
+        String payload = bookingPayload("evt_book_ok", bookingId);
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", sign(payload, SECRET))
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+
+        assertThat(bookingStatus()).isEqualTo("CONFIRMED");
+        Integer payments = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payments WHERE booking_id = ?", Integer.class, bookingId);
+        assertThat(payments).isEqualTo(1);
+        Integer amount = jdbc.queryForObject(
+                "SELECT amount_cents FROM payments WHERE booking_id = ?", Integer.class, bookingId);
+        assertThat(amount).isEqualTo(2000);
+        String ref = jdbc.queryForObject(
+                "SELECT stripe_payment_intent FROM payments WHERE booking_id = ?", String.class, bookingId);
+        assertThat(ref).isEqualTo("pi_flow_booking");
+    }
+
+    @Test
+    void invalidSignature_leavesBookingUnchanged() throws Exception {
+        String payload = bookingPayload("evt_book_forged", bookingId);
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", sign(payload, "whsec_attacker"))
+                        .content(payload))
+                .andExpect(status().isBadRequest());
+
+        assertThat(bookingStatus()).isEqualTo("PENDING_PAYMENT");
+        Integer payments = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payments WHERE booking_id = ?", Integer.class, bookingId);
+        assertThat(payments).isZero();
+    }
+
+    @Test
+    void validSignature_activatesMembershipFromMetadata() throws Exception {
+        String payload = membershipPayload("evt_member_ok", membershipId);
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", sign(payload, SECRET))
+                        .content(payload))
+                .andExpect(status().isOk());
+
+        String status = jdbc.queryForObject(
+                "SELECT status FROM memberships WHERE id = ?", String.class, membershipId);
+        assertThat(status).isEqualTo("ACTIVE");
+        Integer payments = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payments WHERE membership_id = ?", Integer.class, membershipId);
+        assertThat(payments).isEqualTo(1);
+    }
+
+    @Test
+    void replayedEvent_doesNotDoubleProcess() throws Exception {
+        String payload = bookingPayload("evt_book_replay", bookingId);
+        String signature = sign(payload, SECRET);
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", signature)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", signature)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("duplicate"));
+
+        Integer payments = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payments WHERE booking_id = ?", Integer.class, bookingId);
+        assertThat(payments).isEqualTo(1);
+        Integer events = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM webhook_events WHERE event_id = 'evt_book_replay'", Integer.class);
+        assertThat(events).isEqualTo(1);
+    }
+
+    private String bookingStatus() {
+        return jdbc.queryForObject("SELECT status FROM bookings WHERE id = ?", String.class, bookingId);
+    }
+
+    private long insertUser(String email) {
+        return jdbc.queryForObject(
+                """
+                INSERT INTO users (email, password_hash, email_verified, enabled, deleted)
+                VALUES (?, 'hash', TRUE, TRUE, FALSE) RETURNING id
+                """,
+                Long.class,
+                email);
+    }
+
+    private static String bookingPayload(String eventId, long id) {
+        return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_flow\",\"object\":\"checkout.session\","
+                + "\"payment_intent\":\"pi_flow_booking\",\"amount_total\":2000,"
+                + "\"metadata\":{\"booking_id\":\"" + id + "\"}}}}";
+    }
+
+    private static String membershipPayload(String eventId, long id) {
+        return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_member\",\"object\":\"checkout.session\","
+                + "\"payment_intent\":\"pi_flow_member\",\"amount_total\":2900,"
+                + "\"metadata\":{\"membership_id\":\"" + id + "\"}}}}";
+    }
+
+    private static String sign(String payload, String secret) throws Exception {
+        long timestamp = Instant.now().getEpochSecond();
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal((timestamp + "." + payload).getBytes(StandardCharsets.UTF_8));
+        return "t=" + timestamp + ",v1=" + HexFormat.of().formatHex(digest);
+    }
+}

@@ -90,15 +90,18 @@ public class PaymentService {
         if (PAYMENT_SUCCESS_EVENTS.contains(event.getType())) {
             JsonNode root = JSON.readTree(rawPayload);
             JsonNode object = root.path("data").path("object");
-            String paymentIntentId = textOrNull(object.path("id"));
+            // Montant et référence : uniquement l'objet Stripe déjà vérifié, jamais un champ client.
+            String paymentRef = stripePaymentRef(object);
+            Integer stripeAmountCents = stripeAmountCents(object);
             metadataLong(object, "booking_id").ifPresent(bookingId -> {
                 // Confirmation uniquement côté serveur ; jamais via retour navigateur.
                 bookingService.confirmPayment(bookingId);
-                recordBookingPayment(bookingId, paymentIntentId);
+                recordBookingPayment(bookingId, paymentRef, stripeAmountCents);
             });
             metadataLong(object, "membership_id").ifPresent(membershipId -> {
                 Membership membership = membershipService.activateOnPayment(membershipId);
-                recordMembershipPayment(membership, paymentIntentId, membershipAmountCents(object));
+                Integer amount = stripeAmountCents != null ? stripeAmountCents : membershipAmountCents(object);
+                recordMembershipPayment(membership, paymentRef, amount);
             });
         }
         return new WebhookAck("ok");
@@ -117,11 +120,15 @@ public class PaymentService {
         return Optional.of(Long.valueOf(raw));
     }
 
-    private static Integer membershipAmountCents(JsonNode object) {
-        JsonNode amountCents = object.path("metadata").path("amount_cents");
-        if (!amountCents.isMissingNode() && !amountCents.isNull() && !amountCents.asString().isBlank()) {
-            return Integer.valueOf(amountCents.asString());
+    private static String stripePaymentRef(JsonNode object) {
+        String paymentIntent = textOrNull(object.path("payment_intent"));
+        if (paymentIntent != null) {
+            return paymentIntent;
         }
+        return textOrNull(object.path("id"));
+    }
+
+    private static Integer stripeAmountCents(JsonNode object) {
         JsonNode amountTotal = object.path("amount_total");
         if (!amountTotal.isMissingNode() && !amountTotal.isNull()) {
             return amountTotal.asInt();
@@ -131,6 +138,14 @@ public class PaymentService {
             return amount.asInt();
         }
         return null;
+    }
+
+    private static Integer membershipAmountCents(JsonNode object) {
+        JsonNode amountCents = object.path("metadata").path("amount_cents");
+        if (!amountCents.isMissingNode() && !amountCents.isNull() && !amountCents.asString().isBlank()) {
+            return Integer.valueOf(amountCents.asString());
+        }
+        return stripeAmountCents(object);
     }
 
     private static String textOrNull(JsonNode node) {
@@ -158,9 +173,13 @@ public class PaymentService {
         paymentRepository.save(payment);
     }
 
-    private void recordBookingPayment(Long bookingId, String paymentIntentId) {
+    private void recordBookingPayment(Long bookingId, String paymentIntentId, Integer stripeAmountCents) {
         Booking booking = bookingRepository.findById(bookingId).orElse(null);
-        if (booking == null || booking.getPriceCents() <= 0) {
+        if (booking == null) {
+            return;
+        }
+        int amountCents = stripeAmountCents != null ? stripeAmountCents : booking.getPriceCents();
+        if (amountCents <= 0) {
             return;
         }
         if (paymentRepository.findByBookingId(bookingId).isPresent()) {
@@ -169,12 +188,12 @@ public class PaymentService {
         int commission = 0;
         Walk walk = walkRepository.findById(booking.getWalkId()).orElse(null);
         if (walk != null && "INDEP_GUIDED".equals(walk.getWalkType())) {
-            commission = commissionCalculator.commissionCents(booking.getPriceCents());
+            commission = commissionCalculator.commissionCents(amountCents);
         }
         Payment payment = new Payment();
         payment.setUserId(booking.getUserId());
         payment.setBookingId(bookingId);
-        payment.setAmountCents(booking.getPriceCents());
+        payment.setAmountCents(amountCents);
         payment.setPaymentType("BOOKING");
         payment.setStatus("SUCCEEDED");
         if (paymentIntentId != null) {
