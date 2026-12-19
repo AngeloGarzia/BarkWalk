@@ -155,7 +155,20 @@ sudo crontab -e
 0 3 * * * /srv/barkwalk/deploy/backup.sh >> /srv/barkwalk/backups/backup.log 2>&1
 ```
 
-Lancer une sauvegarde manuelle, puis suivre [`deploy/restore.md`](../deploy/restore.md) pour un test de restauration.
+Installer `age` sur le VPS (`sudo apt-get install -y age`). Générer la paire **hors du serveur** :
+
+```bash
+age-keygen -o barkwalk-backup.agekey
+```
+
+La première ligne du fichier (`# public key: age1...`) est `BACKUP_AGE_RECIPIENT` dans `deploy/.env`.
+La clé privée (`AGE-SECRET-KEY-...`) reste hors du VPS, hors du dépôt, et hors des sauvegardes.
+Le script chiffre le dump et l’archive, puis efface les fichiers en clair. Rotation et rclone ne portent que sur `*.age`.
+
+Les données déjà supprimées par un utilisateur restent dans les sauvegardes jusqu’à 14 jours (durée de rotation).
+
+Lancer une sauvegarde manuelle, puis suivre [`deploy/restore.md`](../deploy/restore.md) pour un test de restauration
+(`age -d -i cle.txt`).
 Optionnel : `BACKUP_RCLONE_REMOTE` vers un stockage S3-compatible.
 
 ## 9. Checklist RGPD minimale
@@ -164,7 +177,7 @@ Optionnel : `BACKUP_RCLONE_REMOTE` vers un stockage S3-compatible.
 - Hébergeur : OVH, France (VPS) ; sous-traitants listés (Stripe, Brevo).
 - Durées de conservation : comptes, messages, photos, journaux.
 - Droit d’accès / suppression déjà prévu côté application (`PrivacyService`).
-- Sauvegardes chiffrées ou accès restreint, rotation 14 jours.
+- Sauvegardes chiffrées (`age`), rotation 14 jours. Les suppressions de compte restent dans ces copies jusqu’à expiration.
 - HTTPS obligatoire, cookies / jetons JWT hors localStorage si évolution ultérieure.
 
 ## Secrets GitHub Actions

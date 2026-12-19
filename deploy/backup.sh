@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sauvegarde quotidienne : dump PostgreSQL (format custom) + archive des uploads.
-# Rotation 14 jours. Envoi optionnel via rclone si BACKUP_RCLONE_REMOTE est défini.
+# Sauvegarde quotidienne : dump PostgreSQL + archive uploads, chiffrés avec age.
+# Rotation 14 jours. Envoi optionnel via rclone des seuls fichiers *.age.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,8 +31,18 @@ set -a
 source "${ENV_FILE}"
 set +a
 
+[[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] || fail "BACKUP_AGE_RECIPIENT is required"
+command -v age >/dev/null 2>&1 || fail "age is required to encrypt backups"
+
 DUMP_FILE="${BACKUP_DIR}/barkwalk-db-${STAMP}.dump"
 UPLOADS_FILE="${BACKUP_DIR}/barkwalk-uploads-${STAMP}.tar.gz"
+DUMP_AGE="${DUMP_FILE}.age"
+UPLOADS_AGE="${UPLOADS_FILE}.age"
+
+cleanup_plain() {
+  rm -f "${DUMP_FILE}" "${UPLOADS_FILE}"
+}
+trap cleanup_plain EXIT
 
 log "Starting backup ${STAMP}"
 
@@ -58,14 +68,20 @@ docker run --rm \
   sh -c "tar -czf /backup/${UPLOADS_BASENAME} -C /data/uploads ." \
   || fail "uploads tar failed"
 
-find "${BACKUP_DIR}" -type f \( -name 'barkwalk-db-*.dump' -o -name 'barkwalk-uploads-*.tar.gz' \) -mtime +"${RETENTION_DAYS}" -delete
+age -r "${BACKUP_AGE_RECIPIENT}" -o "${DUMP_AGE}" "${DUMP_FILE}" || fail "age encrypt dump failed"
+age -r "${BACKUP_AGE_RECIPIENT}" -o "${UPLOADS_AGE}" "${UPLOADS_FILE}" || fail "age encrypt uploads failed"
+cleanup_plain
+trap - EXIT
+
+find "${BACKUP_DIR}" -type f \( -name 'barkwalk-db-*.dump.age' -o -name 'barkwalk-uploads-*.tar.gz.age' \) -mtime +"${RETENTION_DAYS}" -delete
+find "${BACKUP_DIR}" -type f \( -name 'barkwalk-db-*.dump' -o -name 'barkwalk-uploads-*.tar.gz' \) -delete
 
 if [[ -n "${BACKUP_RCLONE_REMOTE:-}" ]]; then
   command -v rclone >/dev/null 2>&1 || fail "rclone is required when BACKUP_RCLONE_REMOTE is set"
-  rclone copy "${DUMP_FILE}" "${BACKUP_RCLONE_REMOTE}/db/" || fail "rclone db copy failed"
-  rclone copy "${UPLOADS_FILE}" "${BACKUP_RCLONE_REMOTE}/uploads/" || fail "rclone uploads copy failed"
-  log "Uploaded backup to ${BACKUP_RCLONE_REMOTE}"
+  rclone copy "${DUMP_AGE}" "${BACKUP_RCLONE_REMOTE}/db/" || fail "rclone db copy failed"
+  rclone copy "${UPLOADS_AGE}" "${BACKUP_RCLONE_REMOTE}/uploads/" || fail "rclone uploads copy failed"
+  log "Uploaded encrypted backup to ${BACKUP_RCLONE_REMOTE}"
 fi
 
-log "Backup completed: ${DUMP_FILE} ${UPLOADS_FILE}"
+log "Backup completed: ${DUMP_AGE} ${UPLOADS_AGE}"
 exit 0
