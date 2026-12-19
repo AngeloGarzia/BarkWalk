@@ -270,6 +270,27 @@ class AuthServiceTest {
         assertThat(tokens.accessToken()).isEqualTo("access.jwt");
     }
 
+    @Test
+    void refresh_rejectsDisabledAccountAndRevokesFamily() {
+        java.util.UUID family = java.util.UUID.randomUUID();
+        RefreshToken stored = new RefreshToken();
+        stored.setUserId(7L);
+        stored.setFamilyId(family);
+        stored.setExpiresAt(Instant.now().plus(1, ChronoUnit.DAYS));
+        User disabled = user(7L, "user@example.com", Set.of(Role.USER));
+        disabled.setEnabled(false);
+        when(refreshTokenRepository.findByTokenHash(anyString())).thenReturn(Optional.of(stored));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(disabled));
+        when(refreshTokenRepository.findByFamilyId(family)).thenReturn(java.util.List.of(stored));
+        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> authService.refresh("raw-token"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(stored.isRevoked()).isTrue();
+    }
+
     // Révoque le jeton lors de la déconnexion.
     @Test
     void logout_revokesWhenPresent() {

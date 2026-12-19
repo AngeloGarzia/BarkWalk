@@ -156,6 +156,15 @@ public class AuthService {
         }
         User user = userRepository.findById(stored.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User missing"));
+        if (!user.isEnabled()
+                || user.isDeleted()
+                || (user.getLockedUntil() != null && user.getLockedUntil().isAfter(Instant.now()))) {
+            for (RefreshToken sibling : refreshTokenRepository.findByFamilyId(stored.getFamilyId())) {
+                sibling.setRevoked(true);
+                refreshTokenRepository.save(sibling);
+            }
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token");
+        }
         stored.setRevoked(true);
         refreshTokenRepository.save(stored);
         TokenResponse tokens = issueTokens(user, stored.getFamilyId());

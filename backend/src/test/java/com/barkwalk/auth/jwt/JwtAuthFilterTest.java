@@ -72,6 +72,31 @@ class JwtAuthFilterTest {
         verify(filterChain).doFilter(any(), any());
     }
 
+    @Test
+    void disabledAccountIsNotAuthenticated() throws Exception {
+        String token = jwtService.createAccessToken(1L, "a@b.c", Set.of(Role.USER));
+        User user = new User();
+        try {
+            var f = User.class.getDeclaredField("id");
+            f.setAccessible(true);
+            f.set(user, 1L);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        user.setEmail("a@b.c");
+        user.setPasswordHash("x");
+        user.setEnabled(false);
+        user.setRoles(Set.of(Role.USER));
+        when(userDetailsService.loadUserByUsername("a@b.c")).thenReturn(new BarkWalkUserPrincipal(user));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+        filter.doFilter(request, new MockHttpServletResponse(), filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain).doFilter(any(), any());
+    }
+
     // Passe si l'en-tête Authorization manque.
     @Test
     void ignoresMissingHeader() throws Exception {
