@@ -225,6 +225,8 @@ const ENERGY_OPTIONS = [
               title="Photos d’accroche"
               [uploadUrl]="'/api/walks/' + wid + '/photos?kind=PROMO'"
               [deleteUrlBase]="'/api/walks/' + wid + '/photos'"
+              [requireConsent]="true"
+              [reportable]="true"
               [max]="6"
               [initialPhotos]="promoPhotos()"
               (photosChange)="promoPhotos.set($event)"

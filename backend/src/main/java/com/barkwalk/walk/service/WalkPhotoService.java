@@ -55,11 +55,14 @@ public class WalkPhotoService {
         List<WalkPhoto> photos = kindFilter == null || kindFilter.isBlank()
                 ? walkPhotoRepository.findByWalkIdOrderByKindAscSortOrderAsc(walkId)
                 : walkPhotoRepository.findByWalkIdAndKindOrderBySortOrderAsc(walkId, normalizeKind(kindFilter));
-        return photos.stream().map(this::toResponse).toList();
+        return photos.stream().filter(p -> !p.isHidden()).map(this::toResponse).toList();
     }
 
     @Transactional
-    public WalkPhotoResponse upload(Long walkId, String kindRaw, MultipartFile file) {
+    public WalkPhotoResponse upload(Long walkId, String kindRaw, MultipartFile file, boolean consentConfirmed) {
+        if (!consentConfirmed) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Photo consent must be confirmed");
+        }
         Walk walk = walkRepository
                 .findById(walkId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -83,7 +86,27 @@ public class WalkPhotoService {
         photo.setContentType(stored.contentType());
         photo.setKind(kind);
         photo.setSortOrder((short) count);
+        photo.setConsentConfirmed(true);
         return toResponse(walkPhotoRepository.save(photo));
+    }
+
+    @Transactional
+    public void hide(Long photoId) {
+        WalkPhoto photo = walkPhotoRepository
+                .findById(photoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found"));
+        photo.setHidden(true);
+        walkPhotoRepository.save(photo);
+    }
+
+    @Transactional
+    public void deleteById(Long photoId) {
+        WalkPhoto photo = walkPhotoRepository
+                .findById(photoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found"));
+        String key = photo.getStorageKey();
+        walkPhotoRepository.delete(photo);
+        StorageTx.deleteAfterCommit(storageService, key);
     }
 
     @Transactional
@@ -111,12 +134,14 @@ public class WalkPhotoService {
             return List.of();
         }
         return walkPhotoRepository.findByWalkIdInOrderByWalkIdAscKindAscSortOrderAsc(walkIds).stream()
+                .filter(p -> !p.isHidden())
                 .map(this::toResponse)
                 .toList();
     }
 
     public List<String> promoUrls(Long walkId, int limit) {
         return walkPhotoRepository.findByWalkIdAndKindOrderBySortOrderAsc(walkId, KIND_PROMO).stream()
+                .filter(p -> !p.isHidden())
                 .limit(Math.max(0, limit))
                 .map(p -> storageService.publicMediaUrl(p.getStorageKey()))
                 .toList();

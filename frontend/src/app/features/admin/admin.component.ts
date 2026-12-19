@@ -37,6 +37,15 @@ interface PendingProfile {
   reviewStatus: string;
 }
 
+interface OpenReport {
+  id: number;
+  reporterId: number;
+  targetType: string;
+  targetId: number;
+  reason: string;
+  status: string;
+}
+
 interface ArchivedWalk {
   id: number;
   title: string;
@@ -213,6 +222,37 @@ interface ArchivedWalk {
           </ul>
         }
       </section>
+
+      <section class="panel archived-panel">
+        <div class="panel-head">
+          <h2>Signalements ouverts</h2>
+        </div>
+        @if (openReports().length === 0) {
+          <p class="hint">Aucun signalement en attente.</p>
+        } @else {
+          <ul class="report-list">
+            @for (report of openReports(); track report.id) {
+              <li>
+                <div>
+                  <strong>{{ report.targetType }} #{{ report.targetId }}</strong>
+                  <p>{{ report.reason }}</p>
+                </div>
+                <div class="actions">
+                  @if (report.targetType === 'WALK_PHOTO') {
+                    <button type="button" class="btn-reject" (click)="decideReport(report.id, 'HIDE')">
+                      Masquer
+                    </button>
+                    <button type="button" class="btn-reject" (click)="decideReport(report.id, 'DELETE')">
+                      Supprimer
+                    </button>
+                  }
+                  <button type="button" (click)="decideReport(report.id, 'REJECTED')">Rejeter</button>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
     </div>
   `,
   styles: [
@@ -275,6 +315,25 @@ interface ArchivedWalk {
       }
       .archived-panel {
         margin-top: 1.25rem;
+      }
+      .report-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .report-list li {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+      }
+      .report-list p {
+        margin: 0.2rem 0 0;
+        font-size: 0.85rem;
+        color: var(--muted);
       }
       .hint {
         margin: 0 0 0.85rem;
@@ -383,6 +442,7 @@ export class AdminComponent implements OnInit {
   protected readonly pendingDogs = signal<PendingDog[]>([]);
   protected readonly pendingProfiles = signal<PendingProfile[]>([]);
   protected readonly archivedWalks = signal<ArchivedWalk[]>([]);
+  protected readonly openReports = signal<OpenReport[]>([]);
   protected readonly loadingPending = signal(false);
   protected readonly loadingProfiles = signal(false);
   protected readonly loadingArchived = signal(false);
@@ -394,6 +454,21 @@ export class AdminComponent implements OnInit {
     this.loadPending();
     this.loadPendingProfiles();
     this.loadArchived();
+    this.loadReports();
+  }
+
+  protected loadReports(): void {
+    this.http.get<OpenReport[]>('/api/reports/open').subscribe({
+      next: (reports) => this.openReports.set(reports),
+      error: () => this.openReports.set([]),
+    });
+  }
+
+  protected decideReport(id: number, decision: string): void {
+    this.http.post(`/api/reports/${id}/decide`, { decision }).subscribe({
+      next: () => this.loadReports(),
+      error: () => this.error.set('Décision de signalement impossible.'),
+    });
   }
 
   private loadDashboard(): void {

@@ -56,6 +56,15 @@ class WalkPhotoServiceTest {
         SecurityTestSupport.clear();
     }
 
+    @Test
+    void upload_rejectsWithoutConsent() {
+        SecurityTestSupport.authenticate(7L, "org@barkwalk.fr", Role.USER, Role.COMMUNITY_ORG);
+
+        assertThatThrownBy(() -> walkPhotoService.upload(1L, "PROMO", jpeg(), false))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThatStatus((ResponseStatusException) ex, HttpStatus.BAD_REQUEST));
+    }
+
     // Refuse l'upload de galerie avant le démarrage.
     @Test
     void upload_gallery_rejectsBeforeStart() {
@@ -65,7 +74,7 @@ class WalkPhotoServiceTest {
 
         MockMultipartFile file = jpeg();
 
-        assertThatThrownBy(() -> walkPhotoService.upload(1L, "GALLERY", file))
+        assertThatThrownBy(() -> walkPhotoService.upload(1L, "GALLERY", file, true))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThatStatus((ResponseStatusException) ex, HttpStatus.BAD_REQUEST));
     }
@@ -77,7 +86,7 @@ class WalkPhotoServiceTest {
         Walk walk = walk(2L, 7L, "PUBLISHED");
         when(walkRepository.findById(2L)).thenReturn(Optional.of(walk));
 
-        assertThatThrownBy(() -> walkPhotoService.upload(2L, "PROMO", jpeg()))
+        assertThatThrownBy(() -> walkPhotoService.upload(2L, "PROMO", jpeg(), true))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThatStatus((ResponseStatusException) ex, HttpStatus.FORBIDDEN));
     }
@@ -98,7 +107,7 @@ class WalkPhotoServiceTest {
             return p;
         });
 
-        WalkPhotoResponse response = walkPhotoService.upload(1L, "PROMO", jpeg());
+        WalkPhotoResponse response = walkPhotoService.upload(1L, "PROMO", jpeg(), true);
         assertThat(response.id()).isEqualTo(99L);
         assertThat(response.kind()).isEqualTo("PROMO");
         assertThat(response.url()).contains("promo");
@@ -113,7 +122,7 @@ class WalkPhotoServiceTest {
         when(walkRepository.findById(1L)).thenReturn(Optional.of(walk));
         when(walkPhotoRepository.countByWalkIdAndKind(1L, "PROMO")).thenReturn(6L);
 
-        assertThatThrownBy(() -> walkPhotoService.upload(1L, "PROMO", jpeg()))
+        assertThatThrownBy(() -> walkPhotoService.upload(1L, "PROMO", jpeg(), true))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> {
                     ResponseStatusException rse = (ResponseStatusException) ex;

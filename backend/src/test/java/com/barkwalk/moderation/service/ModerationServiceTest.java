@@ -34,6 +34,7 @@ class ModerationServiceTest {
     @Mock private ReportRepository reportRepository;
     @Mock private AuditService auditService;
     @Mock private CommunityOrgService communityOrgService;
+    @Mock private com.barkwalk.walk.service.WalkPhotoService walkPhotoService;
 
     @InjectMocks
     private ModerationService moderationService;
@@ -108,6 +109,35 @@ class ModerationServiceTest {
         moderationService.decide(3L, new DecideRequest("VALIDATED"));
 
         verify(communityOrgService, never()).evaluateRevocation(any());
+    }
+
+    @Test
+    void create_rejectsUnknownTargetType() {
+        assertThatThrownBy(() -> moderationService.create(new CreateReportRequest("UNKNOWN", 5L, "motif")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void decide_hidesWalkPhoto() {
+        Report report = report(4L, 9L, "WALK_PHOTO", 44L, "OPEN");
+        when(reportRepository.findById(4L)).thenReturn(Optional.of(report));
+
+        moderationService.decide(4L, new DecideRequest("HIDE"));
+
+        verify(walkPhotoService).hide(44L);
+    }
+
+    @Test
+    void decide_deletesWalkPhoto() {
+        Report report = report(5L, 9L, "WALK_PHOTO", 45L, "OPEN");
+        when(reportRepository.findById(5L)).thenReturn(Optional.of(report));
+
+        moderationService.decide(5L, new DecideRequest("DELETE"));
+
+        verify(walkPhotoService).deleteById(45L);
     }
 
     /** Lève NOT_FOUND si le signalement est introuvable. */

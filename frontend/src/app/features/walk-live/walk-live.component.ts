@@ -173,6 +173,8 @@ interface LiveWalk {
               [uploadUrl]="'/api/walks/' + w.id + '/photos?kind=GALLERY'"
               [deleteUrlBase]="'/api/walks/' + w.id + '/photos'"
               [max]="20"
+              [requireConsent]="true"
+              [reportable]="true"
               [initialPhotos]="galleryPhotos()"
               (photosChange)="galleryPhotos.set($event)"
             />

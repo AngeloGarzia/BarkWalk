@@ -52,6 +52,29 @@ describe('PhotoUploaderComponent', () => {
     expect(comp.photos()).toEqual([]);
   });
 
+  it('Désactive l’envoi tant que le consentement photo n’est pas confirmé.', () => {
+    const fixture = TestBed.createComponent(PhotoUploaderComponent);
+    fixture.componentInstance.uploadUrl = '/api/walks/1/photos?kind=GALLERY';
+    fixture.componentInstance.requireConsent = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('personnes reconnaissables');
+    const fileInput = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.disabled).toBe(true);
+    const checkbox = fixture.nativeElement.querySelector('label.consent input') as HTMLInputElement;
+    checkbox.click();
+    fixture.detectChanges();
+    expect(fileInput.disabled).toBe(false);
+  });
+
+  it('Affiche le bouton de signalement pour une photo de balade.', () => {
+    const fixture = TestBed.createComponent(PhotoUploaderComponent);
+    fixture.componentInstance.uploadUrl = '/api/walks/1/photos?kind=GALLERY';
+    fixture.componentInstance.reportable = true;
+    fixture.componentInstance.initialPhotos = [{ id: 9, url: 'https://example.com/w.jpg', sortOrder: 0 }];
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Signaler cette photo');
+  });
+
   // initialPhotos peuple la liste.
   it('Charge les photos initiales via le setter initialPhotos.', () => {
     const fixture = TestBed.createComponent(PhotoUploaderComponent);

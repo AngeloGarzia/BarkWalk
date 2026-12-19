@@ -200,6 +200,9 @@ interface WalkHistoryPayload {
                       @for (ph of h.photos; track ph.id) {
                         <li>
                           <img [src]="ph.url" [alt]="ph.kind" />
+                          <button type="button" class="report-photo" (click)="reportPhoto(ph.id)">
+                            Signaler cette photo
+                          </button>
                         </li>
                       }
                     </ul>
@@ -226,6 +229,8 @@ interface WalkHistoryPayload {
                   [uploadUrl]="'/api/walks/' + walk.id + '/photos?kind=GALLERY'"
                   [deleteUrlBase]="'/api/walks/' + walk.id + '/photos'"
                   [max]="20"
+                  [requireConsent]="true"
+                  [reportable]="true"
                   [initialPhotos]="galleryPhotos()"
                   (photosChange)="galleryPhotos.set($event)"
                 />
@@ -235,7 +240,12 @@ interface WalkHistoryPayload {
                 <h3>Galerie</h3>
                 <ul class="history-photos">
                   @for (ph of galleryPhotos(); track ph.id) {
-                    <li><img [src]="ph.url" alt="" /></li>
+                    <li>
+                      <img [src]="ph.url" alt="" />
+                      <button type="button" class="report-photo" (click)="reportPhoto(ph.id)">
+                        Signaler cette photo
+                      </button>
+                    </li>
                   }
                 </ul>
               </section>
@@ -640,6 +650,18 @@ interface WalkHistoryPayload {
         aspect-ratio: 1;
         object-fit: cover;
         border-radius: var(--radius-sm);
+      }
+      .report-photo {
+        display: block;
+        width: 100%;
+        margin-top: 0.25rem;
+        border: none;
+        background: transparent;
+        color: var(--forest);
+        font-size: 0.68rem;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 0;
       }
       .history-comments {
         list-style: none;
@@ -1167,6 +1189,19 @@ export class BookingComponent implements OnInit {
         this.loadWaitlist();
       },
     });
+  }
+
+  protected reportPhoto(photoId: number): void {
+    const reason = window.prompt('Motif du signalement');
+    if (!reason?.trim()) {
+      return;
+    }
+    this.http
+      .post('/api/reports', { targetType: 'WALK_PHOTO', targetId: photoId, reason: reason.trim() })
+      .subscribe({
+        next: () => this.info.set('Photo signalée.'),
+        error: () => this.error.set('Signalement impossible.'),
+      });
   }
 
   protected canUploadGallery(walk: WalkDetail): boolean {

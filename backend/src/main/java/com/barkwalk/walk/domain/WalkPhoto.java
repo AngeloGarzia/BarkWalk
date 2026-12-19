@@ -41,6 +41,12 @@ public class WalkPhoto {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "consent_confirmed", nullable = false)
+    private boolean consentConfirmed;
+
+    @Column(nullable = false)
+    private boolean hidden;
+
     public Long getId() {
         return id;
     }
@@ -103,5 +109,21 @@ public class WalkPhoto {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isConsentConfirmed() {
+        return consentConfirmed;
+    }
+
+    public void setConsentConfirmed(boolean consentConfirmed) {
+        this.consentConfirmed = consentConfirmed;
+    }
+
+    public boolean isHidden() {
+        return hidden;
+    }
+
+    public void setHidden(boolean hidden) {
+        this.hidden = hidden;
     }
 }

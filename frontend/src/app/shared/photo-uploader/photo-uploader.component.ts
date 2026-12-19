@@ -34,6 +34,17 @@ export interface PhotoItem {
         <p class="banner error" role="alert">{{ error() }}</p>
       }
 
+      @if (requireConsent) {
+        <label class="consent">
+          <input
+            type="checkbox"
+            [checked]="consentConfirmed()"
+            (change)="onConsentChange($event)"
+          />
+          Je confirme que les personnes reconnaissables sur cette photo sont d’accord pour sa diffusion
+        </label>
+      }
+
       <ul class="grid">
         @for (photo of photos(); track photo.id) {
           <li class="slot filled">
@@ -41,6 +52,9 @@ export interface PhotoItem {
             <button type="button" class="remove" (click)="remove(photo.id)" aria-label="Supprimer la photo">
               ×
             </button>
+            @if (reportable) {
+              <button type="button" class="report" (click)="report(photo.id)">Signaler cette photo</button>
+            }
           </li>
         }
         @if (photos().length < max) {
@@ -52,14 +66,14 @@ export interface PhotoItem {
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   (change)="onFile($event)"
-                  [disabled]="uploading()"
+                  [disabled]="uploading() || !canUploadNow()"
                 />
               </label>
               <button
                 type="button"
                 class="pick camera"
                 (click)="openCamera()"
-                [disabled]="uploading() || cameraOpen()"
+                [disabled]="uploading() || cameraOpen() || !canUploadNow()"
               >
                 Caméra
               </button>
@@ -221,6 +235,28 @@ export interface PhotoItem {
         font-size: 0.82rem;
         margin: 0 0 0.5rem;
       }
+      .consent {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.45rem;
+        margin: 0 0 0.65rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .report {
+        position: absolute;
+        left: 0.3rem;
+        bottom: 0.3rem;
+        border: none;
+        border-radius: var(--radius-pill);
+        background: rgba(26, 31, 26, 0.72);
+        color: #fff;
+        font-size: 0.62rem;
+        font-weight: 700;
+        padding: 0.2rem 0.4rem;
+        cursor: pointer;
+      }
       .camera-overlay {
         position: fixed;
         inset: 0;
@@ -283,6 +319,8 @@ export class PhotoUploaderComponent implements OnDestroy {
   @Input() deleteUrlBase?: string;
   @Input() title = 'Photos';
   @Input() max = 3;
+  @Input() requireConsent = false;
+  @Input() reportable = false;
   @Input() set initialPhotos(value: PhotoItem[] | null | undefined) {
     this.photos.set([...(value ?? [])]);
   }
@@ -295,12 +333,34 @@ export class PhotoUploaderComponent implements OnDestroy {
   protected readonly cameraOpen = signal(false);
   protected readonly videoDevices = signal<MediaDeviceInfo[]>([]);
   protected readonly selectedDeviceId = signal<string>('');
+  protected readonly consentConfirmed = signal(false);
 
   private stream: MediaStream | null = null;
   private openingCamera = false;
 
   ngOnDestroy(): void {
     this.stopStream();
+  }
+
+  protected canUploadNow(): boolean {
+    return !this.requireConsent || this.consentConfirmed();
+  }
+
+  protected onConsentChange(event: Event): void {
+    this.consentConfirmed.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected report(photoId: number): void {
+    const reason = window.prompt('Motif du signalement');
+    if (!reason?.trim()) {
+      return;
+    }
+    this.http
+      .post('/api/reports', { targetType: 'WALK_PHOTO', targetId: photoId, reason: reason.trim() })
+      .subscribe({
+        next: () => this.error.set(null),
+        error: () => this.error.set('Signalement impossible'),
+      });
   }
 
   protected async openCamera(): Promise<void> {
@@ -407,6 +467,10 @@ export class PhotoUploaderComponent implements OnDestroy {
   }
 
   private uploadFile(file: File): void {
+    if (!this.canUploadNow()) {
+      this.error.set('Confirmez l’accord des personnes reconnaissables avant l’envoi.');
+      return;
+    }
     if (this.photos().length >= this.max) {
       this.error.set(`Maximum ${this.max} photos`);
       return;
@@ -430,7 +494,10 @@ export class PhotoUploaderComponent implements OnDestroy {
         this.error.set('Session expirée — reconnectez-vous pour envoyer la photo.');
         return;
       }
-      this.http.post<PhotoItem>(this.uploadUrl, body).subscribe({
+      const url = this.requireConsent
+        ? this.uploadUrl + (this.uploadUrl.includes('?') ? '&' : '?') + 'consentConfirmed=true'
+        : this.uploadUrl;
+      this.http.post<PhotoItem>(url, body).subscribe({
         next: (photo) => {
           const next = [...this.photos(), photo].sort((a, b) => a.sortOrder - b.sortOrder);
           this.photos.set(next);

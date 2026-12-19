@@ -83,8 +83,9 @@ public class WalkController {
     public WalkPhotoResponse uploadPhoto(
             @PathVariable Long id,
             @RequestParam(defaultValue = "PROMO") String kind,
+            @RequestParam(defaultValue = "false") boolean consentConfirmed,
             @RequestPart("file") MultipartFile file) {
-        return walkPhotoService.upload(id, kind, file);
+        return walkPhotoService.upload(id, kind, file, consentConfirmed);
     }
 
     @DeleteMapping("/{id}/photos/{photoId}")
