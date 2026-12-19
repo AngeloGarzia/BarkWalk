@@ -61,6 +61,12 @@ public class User {
     @Column(name = "terms_version", length = 20)
     private String termsVersion;
 
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
+    @Column(name = "inactivity_warning_sent_at")
+    private Instant inactivityWarningSentAt;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
@@ -153,6 +159,22 @@ public class User {
 
     public void setTermsVersion(String termsVersion) {
         this.termsVersion = termsVersion;
+    }
+
+    public Instant getLastLoginAt() {
+        return lastLoginAt;
+    }
+
+    public void setLastLoginAt(Instant lastLoginAt) {
+        this.lastLoginAt = lastLoginAt;
+    }
+
+    public Instant getInactivityWarningSentAt() {
+        return inactivityWarningSentAt;
+    }
+
+    public void setInactivityWarningSentAt(Instant inactivityWarningSentAt) {
+        this.inactivityWarningSentAt = inactivityWarningSentAt;
     }
 
     public Set<Role> getRoles() {

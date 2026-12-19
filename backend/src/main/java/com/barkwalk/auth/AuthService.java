@@ -73,6 +73,7 @@ public class AuthService {
         user.setRoles(Set.of(Role.USER));
         user.setTermsAcceptedAt(Instant.now());
         user.setTermsVersion(legalProperties.getTermsVersion());
+        user.setLastLoginAt(Instant.now());
         user = userRepository.save(user);
 
         Profile profile = new Profile();
@@ -118,6 +119,7 @@ public class AuthService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
         ok.setFailedLoginAttempts(0);
         ok.setLockedUntil(null);
+        ok.setLastLoginAt(Instant.now());
         ok.setUpdatedAt(Instant.now());
         userRepository.save(ok);
         return issueTokens(ok);

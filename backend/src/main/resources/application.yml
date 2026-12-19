@@ -90,6 +90,9 @@ barkwalk:
     enabled: ${MAIL_ENABLED:true}
   legal:
     terms-version: ${TERMS_VERSION:2026-12}
+  jobs:
+    retention:
+      enabled: ${RETENTION_JOBS_ENABLED:true}
   demo:
     seed-users: false
 

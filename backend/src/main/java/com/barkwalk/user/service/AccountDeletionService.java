@@ -31,7 +31,12 @@ public class AccountDeletionService {
 
     @Transactional
     public void deleteMyAccount() {
-        Long userId = SecurityUtils.currentUserId();
+        anonymizeAccount(SecurityUtils.currentUserId());
+    }
+
+    // Même logique que la suppression volontaire : contrôles, anonymisation SQL, fichiers.
+    @Transactional
+    public void anonymizeAccount(Long userId) {
         Number upcoming = (Number) entityManager.createNativeQuery(
                         """
                         SELECT COUNT(*) FROM bookings b
