@@ -9,14 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.barkwalk.common.Role;
-import com.barkwalk.dog.domain.Dog;
-import com.barkwalk.dog.domain.DogPhoto;
-import com.barkwalk.dog.repository.DogPhotoRepository;
-import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.support.SecurityTestSupport;
-import com.barkwalk.user.domain.ProfilePhoto;
-import com.barkwalk.user.repository.ProfilePhotoRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.util.List;
@@ -32,19 +26,14 @@ import org.springframework.web.server.ResponseStatusException;
 @ExtendWith(MockitoExtension.class)
 class AccountDeletionServiceTest {
 
-    @Mock private ProfilePhotoRepository profilePhotoRepository;
-    @Mock private DogRepository dogRepository;
-    @Mock private DogPhotoRepository dogPhotoRepository;
     @Mock private StorageService storageService;
     @Mock private EntityManager entityManager;
 
-    // Instanciation manuelle : le constructeur ne prend pas EntityManager (@PersistenceContext).
     private AccountDeletionService accountDeletionService;
 
     @BeforeEach
     void setUp() throws Exception {
-        accountDeletionService = new AccountDeletionService(
-                profilePhotoRepository, dogRepository, dogPhotoRepository, storageService);
+        accountDeletionService = new AccountDeletionService(storageService);
         var f = AccountDeletionService.class.getDeclaredField("entityManager");
         f.setAccessible(true);
         f.set(accountDeletionService, entityManager);
@@ -55,88 +44,95 @@ class AccountDeletionServiceTest {
         SecurityTestSupport.clear();
     }
 
-    /**
-     * Chemin nominal : photos profil et photos chien collectées, anonymisation native lancée,
-     * puis fichiers supprimés du stockage objet.
-     */
     @Test
-    void deleteMyAccount_deletesPhotosAndAnonymizes() {
+    void deleteMyAccount_deletesCollectedFilesAndAnonymizes() {
         SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
 
-        ProfilePhoto profilePhoto = new ProfilePhoto();
-        profilePhoto.setUserId(1L);
-        profilePhoto.setStorageKey("profile/photo1.jpg");
+        Query upcoming = mock(Query.class);
+        when(upcoming.setParameter(anyString(), any())).thenReturn(upcoming);
+        when(upcoming.getSingleResult()).thenReturn(0L);
 
-        Dog dog = dog(7L, 1L);
+        Query keys = mock(Query.class);
+        when(keys.setParameter(anyString(), any())).thenReturn(keys);
+        when(keys.getResultList()).thenReturn(List.of("profile/photo1.jpg"), List.of(), List.of("dog/rex1.jpg"),
+                List.of(), List.of(), List.of(), List.of(), List.of());
 
-        DogPhoto dogPhoto = new DogPhoto();
-        dogPhoto.setDogId(7L);
-        dogPhoto.setStorageKey("dog/rex1.jpg");
+        Query anonymize = mock(Query.class);
+        when(anonymize.setParameter(anyString(), any())).thenReturn(anonymize);
+        when(anonymize.getSingleResult()).thenReturn(1);
 
-        Query query = mock(Query.class);
-        when(profilePhotoRepository.findByUserIdOrderBySortOrderAsc(1L))
-                .thenReturn(List.of(profilePhoto));
-        when(dogRepository.findByOwnerIdOrderByNameAsc(1L)).thenReturn(List.of(dog));
-        when(dogPhotoRepository.findByDogIdOrderBySortOrderAsc(7L)).thenReturn(List.of(dogPhoto));
-        when(entityManager.createNativeQuery(anyString())).thenReturn(query);
-        when(query.setParameter(anyString(), any())).thenReturn(query);
-        when(query.getSingleResult()).thenReturn(1);
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("FROM bookings")) {
+                return upcoming;
+            }
+            if (sql.contains("barkwalk_anonymize_user")) {
+                return anonymize;
+            }
+            return keys;
+        });
 
         accountDeletionService.deleteMyAccount();
 
-        verify(profilePhotoRepository).deleteAll(List.of(profilePhoto));
-        verify(dogPhotoRepository).deleteAll(List.of(dogPhoto));
         verify(storageService).deleteObject("profile/photo1.jpg");
         verify(storageService).deleteObject("dog/rex1.jpg");
+        verify(entityManager).createNativeQuery("SELECT barkwalk_anonymize_user(:id)");
     }
 
-    /** Sans photos, l'anonymisation native est quand même lancée (sans suppression stockage). */
     @Test
-    void deleteMyAccount_anonymizesEvenWithoutPhotos() {
+    void deleteMyAccount_anonymizesEvenWithoutFiles() {
         SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
 
-        Query query = mock(Query.class);
-        when(profilePhotoRepository.findByUserIdOrderBySortOrderAsc(1L)).thenReturn(List.of());
-        when(dogRepository.findByOwnerIdOrderByNameAsc(1L)).thenReturn(List.of());
-        when(entityManager.createNativeQuery(anyString())).thenReturn(query);
-        when(query.setParameter(anyString(), any())).thenReturn(query);
-        when(query.getSingleResult()).thenReturn(1);
+        Query upcoming = mock(Query.class);
+        when(upcoming.setParameter(anyString(), any())).thenReturn(upcoming);
+        when(upcoming.getSingleResult()).thenReturn(0);
+
+        Query keys = mock(Query.class);
+        when(keys.setParameter(anyString(), any())).thenReturn(keys);
+        when(keys.getResultList()).thenReturn(List.of());
+
+        Query anonymize = mock(Query.class);
+        when(anonymize.setParameter(anyString(), any())).thenReturn(anonymize);
+        when(anonymize.getSingleResult()).thenReturn(1);
+
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("FROM bookings")) {
+                return upcoming;
+            }
+            if (sql.contains("barkwalk_anonymize_user")) {
+                return anonymize;
+            }
+            return keys;
+        });
 
         accountDeletionService.deleteMyAccount();
 
         verify(storageService, never()).deleteObject(anyString());
-        verify(entityManager).createNativeQuery(anyString());
+        verify(entityManager).createNativeQuery("SELECT barkwalk_anonymize_user(:id)");
     }
 
-    /** Lève UNAUTHORIZED si aucun utilisateur n'est authentifié. */
+    @Test
+    void deleteMyAccount_refusesUpcomingConfirmedBooking() {
+        SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
+
+        Query upcoming = mock(Query.class);
+        when(upcoming.setParameter(anyString(), any())).thenReturn(upcoming);
+        when(upcoming.getSingleResult()).thenReturn(1L);
+        when(entityManager.createNativeQuery(anyString())).thenReturn(upcoming);
+
+        assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(storageService, never()).deleteObject(anyString());
+    }
+
     @Test
     void deleteMyAccount_throwsUnauthorizedWhenNotAuthenticated() {
         assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
-    }
-
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    private static Dog dog(long id, long ownerId) {
-        Dog dog = new Dog();
-        try {
-            var f = Dog.class.getDeclaredField("id");
-            f.setAccessible(true);
-            f.set(dog, id);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-        dog.setOwnerId(ownerId);
-        dog.setName("Rex");
-        dog.setBreed("Labrador");
-        dog.setSex("M");
-        dog.setSizeCategory("LARGE");
-        dog.setEnergyLevel("HIGH");
-        dog.setSociabilityDogs("GOOD");
-        dog.setSociabilityHumans("GOOD");
-        dog.setDossierStatus("VALIDATED");
-        return dog;
     }
 }

@@ -8,7 +8,7 @@ import jakarta.persistence.*;
 public class WalkReportDogNote {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(name = "report_id", nullable = false) private Long reportId;
-    @Column(name = "dog_id", nullable = false) private Long dogId;
+    @Column(name = "dog_id") private Long dogId;
     @Column(name = "behavior_score") private Integer behaviorScore;
     private String comment;
     public Long getId() { return id; }

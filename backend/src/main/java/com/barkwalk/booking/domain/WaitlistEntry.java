@@ -10,7 +10,7 @@ public class WaitlistEntry {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(name = "walk_id", nullable = false) private Long walkId;
     @Column(name = "user_id", nullable = false) private Long userId;
-    @Column(name = "dog_id", nullable = false) private Long dogId;
+    @Column(name = "dog_id") private Long dogId;
     @Column(nullable = false) private int position;
     @Column(name = "offered_at") private Instant offeredAt;
     @Column(name = "offer_expires_at") private Instant offerExpiresAt;

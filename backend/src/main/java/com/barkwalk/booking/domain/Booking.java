@@ -23,7 +23,7 @@ public class Booking {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @Column(name = "dog_id", nullable = false)
+    @Column(name = "dog_id")
     private Long dogId;
 
     @Column(nullable = false)
