@@ -77,6 +77,46 @@ class AuthTokenServiceTest {
     }
 
     @Test
+    void sendMagicLoginAndExistingAccountNotice() {
+        User user = new User();
+        setId(user, 4L);
+        user.setEmail("ada@example.com");
+        when(authTokenRepository.findByUserIdAndTypeAndUsedAtIsNull(org.mockito.ArgumentMatchers.eq(4L), any()))
+                .thenReturn(List.of());
+        when(authTokenRepository.save(any(AuthToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        authTokenService.sendMagicLogin(user);
+        authTokenService.sendExistingAccountNotice(user);
+        authTokenService.sendPasswordReset(user);
+
+        verify(emailSender, org.mockito.Mockito.times(3))
+                .send(org.mockito.ArgumentMatchers.eq("ada@example.com"), any(), any());
+    }
+
+    @Test
+    void consume_rejectsBlankToken() {
+        assertThatThrownBy(() -> authTokenService.consume(" ", AuthTokenType.EMAIL_VERIFY))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void issue_invalidatesPreviousUnusedTokens() {
+        User user = new User();
+        setId(user, 4L);
+        user.setEmail("ada@example.com");
+        AuthToken previous = token("old", AuthTokenType.EMAIL_VERIFY, Instant.now().plus(1, ChronoUnit.HOURS), null);
+        when(authTokenRepository.findByUserIdAndTypeAndUsedAtIsNull(4L, AuthTokenType.EMAIL_VERIFY))
+                .thenReturn(List.of(previous));
+        when(authTokenRepository.save(any(AuthToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        authTokenService.sendEmailVerification(user);
+
+        assertThat(previous.getUsedAt()).isNotNull();
+    }
+
+    @Test
     void sendEmailVerification_storesHashOnly() {
         User user = new User();
         setId(user, 4L);

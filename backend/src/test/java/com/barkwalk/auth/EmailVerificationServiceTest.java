@@ -37,4 +37,13 @@ class EmailVerificationServiceTest {
                     org.assertj.core.api.Assertions.assertThat(rse.getReason()).isEqualTo("Email non vérifié");
                 });
     }
+
+    @Test
+    void requireVerified_rejectsMissingUser() {
+        when(userRepository.findById(3L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> emailVerificationService.requireVerified(3L))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
 }

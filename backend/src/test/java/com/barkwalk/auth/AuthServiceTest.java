@@ -323,6 +323,65 @@ class AuthServiceTest {
     }
 
     @Test
+    void requestMagicLink_sendsWhenUserEnabled() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
+        authService.requestMagicLink("User@Example.com");
+        verify(authTokenService).sendMagicLogin(user);
+    }
+
+    @Test
+    void resendVerification_sendsWhenUnverified() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        user.setEmailVerified(false);
+        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
+        authService.resendVerification("user@example.com");
+        authService.resendVerification(" ");
+        verify(authTokenService).sendEmailVerification(user);
+    }
+
+    @Test
+    void verifyEmail_marksVerified() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        when(authTokenService.consume("raw-verify", AuthTokenType.EMAIL_VERIFY)).thenReturn(user);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        authService.verifyEmail("raw-verify");
+        assertThat(user.isEmailVerified()).isTrue();
+    }
+
+    @Test
+    void magicLogin_issuesTokens() {
+        stubTokenIssue();
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        when(authTokenService.consume("raw-magic", AuthTokenType.MAGIC_LOGIN)).thenReturn(user);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        TokenResponse tokens = authService.magicLogin("raw-magic");
+        assertThat(tokens.accessToken()).isEqualTo("access.jwt");
+        assertThat(user.isEmailVerified()).isTrue();
+    }
+
+    @Test
+    void magicLogin_rejectsDisabledUser() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        user.setEnabled(false);
+        when(authTokenService.consume("raw-magic", AuthTokenType.MAGIC_LOGIN)).thenReturn(user);
+        assertThatThrownBy(() -> authService.magicLogin("raw-magic"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void register_rejectsPasswordOverBcryptLimit() {
+        String tooLong = "a".repeat(73);
+        assertThatThrownBy(() -> authService.register(
+                        new RegisterRequest("ada@example.com", tooLong, "Ada", "Lovelace", 1L, true)))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void resetPassword_revokesRefreshTokensAndUnlocks() {
         User user = user(7L, "user@example.com", Set.of(Role.USER));
         user.setLockedUntil(Instant.now().plus(10, ChronoUnit.MINUTES));

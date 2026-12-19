@@ -56,4 +56,18 @@ class LoginLockoutServiceTest {
         assertThat(lockout.isPairLocked("user@example.com", "10.0.0.1")).isFalse();
         assertThat(lockout.progressiveDelayMs("user@example.com")).isZero();
     }
+
+    @Test
+    void lockedPairIgnoresFurtherFailuresAndDelayRunsAfterAlert() {
+        for (int i = 0; i < 5; i++) {
+            lockout.recordFailure("user@example.com", "10.0.0.1", 7L);
+        }
+        lockout.recordFailure("user@example.com", "10.0.0.1", 7L);
+        for (int i = 0; i < 20; i++) {
+            lockout.recordFailure("alert@example.com", "10.0.1." + i, 8L);
+        }
+        lockout.applyProgressiveDelay("alert@example.com");
+        lockout.applyProgressiveDelay("nobody@example.com");
+        assertThat(lockout.isPairLocked("user@example.com", "10.0.0.1")).isTrue();
+    }
 }
