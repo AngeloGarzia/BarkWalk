@@ -4,11 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.barkwalk.attendance.domain.Attendance;
+import com.barkwalk.attendance.domain.WalkReport;
+import com.barkwalk.attendance.domain.WalkReportDogNote;
+import com.barkwalk.attendance.dto.AttendanceDtos.DogNote;
 import com.barkwalk.attendance.dto.AttendanceDtos.PendingRollcallWalk;
 import com.barkwalk.attendance.dto.AttendanceDtos.PointRequest;
+import com.barkwalk.attendance.dto.AttendanceDtos.ReportRequest;
 import com.barkwalk.attendance.dto.AttendanceDtos.RollcallItem;
 import com.barkwalk.attendance.dto.AttendanceDtos.RollcallRequest;
 import com.barkwalk.attendance.dto.AttendanceDtos.RollcallResponse;
@@ -98,7 +105,7 @@ class AttendanceServiceTest {
     void submitRollcall_rejectsBeforeWalkEnd() {
         SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
 
-        Walk walk = walk(10L);
+        Walk walk = startedWalk(10L);
         walk.setOrganizerUserId(1L);
         walk.setStartsAt(Instant.now().plus(Duration.ofHours(2)));
         walk.setDurationMinutes(60);
@@ -118,7 +125,7 @@ class AttendanceServiceTest {
     void submitRollcall_rejectsAlreadyValidated() {
         SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
 
-        Walk walk = walk(10L);
+        Walk walk = startedWalk(10L);
         walk.setOrganizerUserId(1L);
         walk.setStartsAt(Instant.now().minus(Duration.ofHours(2)));
         walk.setDurationMinutes(60);
@@ -139,7 +146,7 @@ class AttendanceServiceTest {
     void submitRollcall_marksPresentAsCompleted_absentAsNoShow() {
         SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
 
-        Walk walk = walk(10L);
+        Walk walk = startedWalk(10L);
         walk.setOrganizerUserId(1L);
         walk.setStartsAt(Instant.now().minus(Duration.ofHours(2)));
         walk.setDurationMinutes(60);
@@ -190,7 +197,7 @@ class AttendanceServiceTest {
 
         Booking booking = booking(5L, 10L, 2L);
 
-        Walk walk = walk(10L);
+        Walk walk = startedWalk(10L);
         walk.setOrganizerUserId(1L);
 
         when(bookingRepository.findById(5L)).thenReturn(Optional.of(booking));
@@ -203,6 +210,98 @@ class AttendanceServiceTest {
         assertThat(response.bookingId()).isEqualTo(5L);
         assertThat(response.departureStatus()).isEqualTo("PRESENT");
         assertThat(response.departureAt()).isNotNull();
+    }
+
+    @Test
+    void markReturn_secondPresentDoesNotIncrementAgain() {
+        SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
+
+        Booking booking = booking(5L, 10L, 2L);
+        Walk walk = startedWalk(10L);
+        walk.setOrganizerUserId(1L);
+        Attendance existing = new Attendance();
+        existing.setBookingId(5L);
+        existing.setReturnStatus("PRESENT");
+
+        when(bookingRepository.findById(5L)).thenReturn(Optional.of(booking));
+        when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
+        when(attendanceRepository.findByBookingId(5L)).thenReturn(Optional.empty(), Optional.of(existing));
+        when(attendanceRepository.save(any(Attendance.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        attendanceService.markReturn(new PointRequest(5L, "PRESENT"));
+        attendanceService.markReturn(new PointRequest(5L, "PRESENT"));
+
+        verify(communityOrgService, times(1)).onWalkCompleted(2L);
+        assertThat(booking.getStatus()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void markReturn_rejectsCancelledBooking() {
+        SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
+
+        Booking booking = booking(5L, 10L, 2L);
+        booking.setStatus("CANCELLED");
+        Walk walk = startedWalk(10L);
+        walk.setOrganizerUserId(1L);
+
+        when(bookingRepository.findById(5L)).thenReturn(Optional.of(booking));
+        when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
+
+        assertThatThrownBy(() -> attendanceService.markReturn(new PointRequest(5L, "PRESENT")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(communityOrgService, never()).onWalkCompleted(any());
+    }
+
+    @Test
+    void markReturn_rejectsWalkNotStarted() {
+        SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
+
+        Booking booking = booking(5L, 10L, 2L);
+        Walk walk = walk(10L);
+        walk.setOrganizerUserId(1L);
+
+        when(bookingRepository.findById(5L)).thenReturn(Optional.of(booking));
+        when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
+
+        assertThatThrownBy(() -> attendanceService.markReturn(new PointRequest(5L, "PRESENT")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(communityOrgService, never()).onWalkCompleted(any());
+    }
+
+    @Test
+    void report_rejectsDogNotOnWalk() {
+        SecurityTestSupport.authenticate(1L, "org@example.com", Role.USER);
+
+        Walk walk = startedWalk(10L);
+        walk.setOrganizerUserId(1L);
+        Booking booking = booking(5L, 10L, 2L);
+        booking.setDogId(7L);
+        WalkReport saved = new WalkReport();
+        try {
+            var f = WalkReport.class.getDeclaredField("id");
+            f.setAccessible(true);
+            f.set(saved, 3L);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+
+        when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
+        when(walkReportRepository.findByWalkId(10L)).thenReturn(Optional.empty());
+        when(walkReportRepository.save(any(WalkReport.class))).thenReturn(saved);
+        when(bookingRepository.findByWalkId(10L)).thenReturn(List.of(booking));
+
+        ReportRequest request = new ReportRequest(
+                10L, 60, "parc", null, null, null, List.of(new DogNote(99L, 4, "ok")));
+
+        assertThatThrownBy(() -> attendanceService.report(request))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(noteRepository, never()).save(any(WalkReportDogNote.class));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -219,6 +318,13 @@ class AttendanceServiceTest {
         walk.setWalkType("STAFF_GUIDED");
         walk.setStatus("PUBLISHED");
         walk.setTitle("Balade test");
+        return walk;
+    }
+
+    private static Walk startedWalk(long id) {
+        Walk walk = walk(id);
+        walk.setStatus("IN_PROGRESS");
+        walk.setStartedAt(Instant.now().minus(Duration.ofMinutes(20)));
         return walk;
     }
 

@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface WalkReportDogNoteRepository extends JpaRepository<WalkReportDogNote, Long> {
     List<WalkReportDogNote> findByReportId(Long reportId);
+
+    void deleteByReportId(Long reportId);
 }

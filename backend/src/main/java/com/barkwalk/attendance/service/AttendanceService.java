@@ -86,6 +86,8 @@ public class AttendanceService {
                 .findById(booking.getWalkId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireStaffForWalk(walk);
+        requireWalkStarted(walk);
+        requireConfirmedBooking(booking);
         return toAttendance(point(booking, request.status(), true));
     }
 
@@ -98,8 +100,18 @@ public class AttendanceService {
                 .findById(booking.getWalkId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireStaffForWalk(walk);
+        requireWalkStarted(walk);
+        boolean replayPresent = "COMPLETED".equals(booking.getStatus())
+                && "PRESENT".equalsIgnoreCase(request.status());
+        if (replayPresent) {
+            Attendance existing = attendanceRepository
+                    .findByBookingId(booking.getId())
+                    .orElseGet(() -> point(booking, request.status(), false));
+            return toAttendance(existing);
+        }
+        requireConfirmedBooking(booking);
         Attendance attendance = point(booking, request.status(), false);
-        if ("PRESENT".equalsIgnoreCase(request.status())) {
+        if ("PRESENT".equalsIgnoreCase(request.status()) && "CONFIRMED".equals(booking.getStatus())) {
             communityOrgService.onWalkCompleted(booking.getUserId());
             booking.setStatus("COMPLETED");
             bookingRepository.save(booking);
@@ -113,6 +125,7 @@ public class AttendanceService {
                 .findById(request.walkId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireStaffForWalk(walk);
+        requireWalkStarted(walk);
         WalkReport report = walkReportRepository.findByWalkId(request.walkId()).orElseGet(WalkReport::new);
         report.setWalkId(request.walkId());
         report.setAuthorId(SecurityUtils.currentUserId());
@@ -120,6 +133,19 @@ public class AttendanceService {
         report.setRouteDone(request.routeDone());
         report = walkReportRepository.save(report);
         if (request.dogNotes() != null) {
+            Set<Long> walkDogIds = new HashSet<>();
+            for (Booking booking : bookingRepository.findByWalkId(request.walkId())) {
+                if (booking.getDogId() != null) {
+                    walkDogIds.add(booking.getDogId());
+                }
+            }
+            for (DogNote note : request.dogNotes()) {
+                if (note.dogId() == null || !walkDogIds.contains(note.dogId())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST, "Dog is not booked on this walk");
+                }
+            }
+            noteRepository.deleteByReportId(report.getId());
             for (DogNote note : request.dogNotes()) {
                 WalkReportDogNote n = new WalkReportDogNote();
                 n.setReportId(report.getId());
@@ -219,6 +245,7 @@ public class AttendanceService {
                 .findById(walkId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireStaffForWalk(walk);
+        requireWalkStarted(walk);
         Instant now = Instant.now();
         Instant endsAt = walkEndsAt(walk);
         if (endsAt == null || !endsAt.isBefore(now)) {
@@ -260,7 +287,7 @@ public class AttendanceService {
         for (Booking booking : confirmed) {
             String status = byBooking.get(booking.getId());
             point(booking, status, true);
-            if ("PRESENT".equals(status)) {
+            if ("PRESENT".equals(status) && "CONFIRMED".equals(booking.getStatus())) {
                 booking.setStatus("COMPLETED");
                 communityOrgService.onWalkCompleted(booking.getUserId());
                 present++;
@@ -319,6 +346,22 @@ public class AttendanceService {
         }
         int minutes = walk.getDurationMinutes() > 0 ? walk.getDurationMinutes() : 60;
         return walk.getStartsAt().plus(Duration.ofMinutes(minutes));
+    }
+
+    private static void requireWalkStarted(Walk walk) {
+        if (walk.getStartedAt() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Walk has not started");
+        }
+        String status = walk.getStatus();
+        if (!"IN_PROGRESS".equals(status) && !"COMPLETED".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Walk is not in progress or completed");
+        }
+    }
+
+    private static void requireConfirmedBooking(Booking booking) {
+        if (!"CONFIRMED".equals(booking.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Booking is not confirmed");
+        }
     }
 
     private void requireStaffForWalk(Walk walk) {
