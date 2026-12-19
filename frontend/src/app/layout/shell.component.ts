@@ -30,6 +30,14 @@ import { AuthService } from '../core/auth.service';
         <router-outlet />
       </main>
 
+      <footer class="app-footer" role="contentinfo">
+        <nav aria-label="Informations légales">
+          <a routerLink="/legal/confidentialite">Politique de confidentialité</a>
+          <a routerLink="/legal/mentions-legales">Mentions légales</a>
+          <a routerLink="/legal/cgu">CGU</a>
+        </nav>
+      </footer>
+
       <nav class="bottom-nav" role="navigation" aria-label="Navigation principale">
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="tab">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -245,7 +253,33 @@ import { AuthService } from '../core/auth.service';
       .main-content {
         flex: 1;
         min-height: 0;
-        padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+        padding-bottom: calc(var(--nav-h) + 2.4rem + env(safe-area-inset-bottom, 0px));
+      }
+
+      .app-footer {
+        position: relative;
+        z-index: 40;
+        padding: 0.35rem 1rem calc(0.45rem + var(--nav-h) + env(safe-area-inset-bottom, 0px));
+        text-align: center;
+      }
+
+      .app-footer nav {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.35rem 0.9rem;
+      }
+
+      .app-footer a {
+        color: var(--muted);
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 0.12em;
+      }
+
+      .app-footer a:hover {
+        color: var(--forest-deep);
       }
 
       .bottom-nav {

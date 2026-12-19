@@ -20,6 +20,20 @@ export const routes: Routes = [
       import('./features/auth/register/register.component').then(m => m.RegisterComponent),
   },
   {
+    path: 'legal/confidentialite',
+    loadComponent: () =>
+      import('./features/legal/confidentialite.component').then(m => m.ConfidentialiteComponent),
+  },
+  {
+    path: 'legal/mentions-legales',
+    loadComponent: () =>
+      import('./features/legal/mentions-legales.component').then(m => m.MentionsLegalesComponent),
+  },
+  {
+    path: 'legal/cgu',
+    loadComponent: () => import('./features/legal/cgu.component').then(m => m.CguComponent),
+  },
+  {
     path: 'catalog',
     loadComponent: () =>
       import('./features/catalog/catalog.component').then(m => m.CatalogComponent),

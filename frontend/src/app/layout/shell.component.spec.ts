@@ -69,4 +69,16 @@ describe('ShellComponent', () => {
     expect(brand.getAttribute('href')).toBe('/');
     expect(brand.textContent).toContain('BARK');
   });
+
+  // Pied de page : liens vers les trois pages légales publiques.
+  it('Affiche les liens légaux du pied de page.', () => {
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const footer = fixture.nativeElement.querySelector('footer.app-footer');
+    expect(footer).not.toBeNull();
+    const hrefs = [...footer.querySelectorAll('a')].map((a: HTMLAnchorElement) => a.getAttribute('href'));
+    expect(hrefs).toContain('/legal/confidentialite');
+    expect(hrefs).toContain('/legal/mentions-legales');
+    expect(hrefs).toContain('/legal/cgu');
+  });
 });

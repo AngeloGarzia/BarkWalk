@@ -50,6 +50,11 @@ import { AuthService } from '../../../core/auth.service';
         <p class="auth-link">
           Déjà inscrit&nbsp;? <a routerLink="/login">Se connecter</a>
         </p>
+        <p class="legal-links">
+          <a routerLink="/legal/confidentialite">Politique de confidentialité</a>
+          <a routerLink="/legal/mentions-legales">Mentions légales</a>
+          <a routerLink="/legal/cgu">CGU</a>
+        </p>
       </div>
     </div>
   `,
@@ -141,6 +146,19 @@ import { AuthService } from '../../../core/auth.service';
       .auth-link a {
         color: var(--forest);
         font-weight: 700;
+      }
+      .legal-links {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.35rem 0.85rem;
+        margin: 0.75rem 0 0;
+        font-size: 0.78rem;
+      }
+      .legal-links a {
+        color: var(--muted);
+        font-weight: 600;
+        text-decoration: underline;
       }
     `,
   ],
