@@ -1,5 +1,6 @@
 package com.barkwalk.user.service;
 
+import com.barkwalk.booking.service.WaitlistService;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StorageTx;
@@ -21,9 +22,11 @@ public class AccountDeletionService {
     private EntityManager entityManager;
 
     private final StorageService storageService;
+    private final WaitlistService waitlistService;
 
-    public AccountDeletionService(StorageService storageService) {
+    public AccountDeletionService(StorageService storageService, WaitlistService waitlistService) {
         this.storageService = storageService;
+        this.waitlistService = waitlistService;
     }
 
     @Transactional
@@ -46,6 +49,8 @@ public class AccountDeletionService {
         }
 
         Set<String> keysToDelete = collectStorageKeys(userId);
+
+        waitlistService.cancelActiveForUser(userId);
 
         entityManager.createNativeQuery("SELECT barkwalk_anonymize_user(:id)")
                 .setParameter("id", userId)

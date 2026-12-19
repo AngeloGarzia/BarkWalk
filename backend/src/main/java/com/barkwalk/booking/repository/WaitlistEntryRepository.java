@@ -18,6 +18,8 @@ public interface WaitlistEntryRepository extends JpaRepository<WaitlistEntry, Lo
 
     List<WaitlistEntry> findByUserIdOrderByCreatedAtDesc(Long userId);
 
+    List<WaitlistEntry> findByUserIdAndStatusIn(Long userId, Collection<String> statuses);
+
     List<WaitlistEntry> findByWalkId(Long walkId);
 
     void deleteByWalkId(Long walkId);

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.barkwalk.booking.service.WaitlistService;
 import com.barkwalk.common.Role;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.support.SecurityTestSupport;
@@ -27,13 +28,14 @@ import org.springframework.web.server.ResponseStatusException;
 class AccountDeletionServiceTest {
 
     @Mock private StorageService storageService;
+    @Mock private WaitlistService waitlistService;
     @Mock private EntityManager entityManager;
 
     private AccountDeletionService accountDeletionService;
 
     @BeforeEach
     void setUp() throws Exception {
-        accountDeletionService = new AccountDeletionService(storageService);
+        accountDeletionService = new AccountDeletionService(storageService, waitlistService);
         var f = AccountDeletionService.class.getDeclaredField("entityManager");
         f.setAccessible(true);
         f.set(accountDeletionService, entityManager);
@@ -76,6 +78,7 @@ class AccountDeletionServiceTest {
 
         verify(storageService).deleteObject("profile/photo1.jpg");
         verify(storageService).deleteObject("dog/rex1.jpg");
+        verify(waitlistService).cancelActiveForUser(1L);
         verify(entityManager).createNativeQuery("SELECT barkwalk_anonymize_user(:id)");
     }
 
@@ -109,6 +112,7 @@ class AccountDeletionServiceTest {
         accountDeletionService.deleteMyAccount();
 
         verify(storageService, never()).deleteObject(anyString());
+        verify(waitlistService).cancelActiveForUser(1L);
         verify(entityManager).createNativeQuery("SELECT barkwalk_anonymize_user(:id)");
     }
 
@@ -126,6 +130,7 @@ class AccountDeletionServiceTest {
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
         verify(storageService, never()).deleteObject(anyString());
+        verify(waitlistService, never()).cancelActiveForUser(any());
     }
 
     @Test

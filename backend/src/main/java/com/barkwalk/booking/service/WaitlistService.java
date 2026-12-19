@@ -14,7 +14,9 @@ import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -131,6 +133,24 @@ public class WaitlistService {
             count++;
         }
         return count;
+    }
+
+    /** Annule WAITING / OFFERED du compte ; si une offre tombe, propose la place au suivant. */
+    @Transactional
+    public void cancelActiveForUser(Long userId) {
+        List<WaitlistEntry> active =
+                waitlistEntryRepository.findByUserIdAndStatusIn(userId, List.of("WAITING", "OFFERED"));
+        Set<Long> walksToReoffer = new LinkedHashSet<>();
+        for (WaitlistEntry entry : active) {
+            if ("OFFERED".equals(entry.getStatus())) {
+                walksToReoffer.add(entry.getWalkId());
+            }
+            entry.setStatus("CANCELLED");
+            waitlistEntryRepository.save(entry);
+        }
+        for (Long walkId : walksToReoffer) {
+            offerNext(walkId);
+        }
     }
 
     private void expireOffersForWalk(Long walkId) {

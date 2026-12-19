@@ -273,6 +273,41 @@ class WaitlistServiceTest {
                         .isEqualTo(HttpStatus.GONE));
     }
 
+    @Test
+    void cancelActiveForUser_cancelsOfferedAndOffersNext() {
+        WaitlistEntry offered = new WaitlistEntry();
+        setId(offered, 5L);
+        offered.setWalkId(10L);
+        offered.setUserId(3L);
+        offered.setStatus("OFFERED");
+        when(waitlistEntryRepository.findByUserIdAndStatusIn(3L, List.of("WAITING", "OFFERED")))
+                .thenReturn(List.of(offered));
+        when(waitlistEntryRepository.save(offered)).thenReturn(offered);
+
+        Walk walk = new Walk();
+        setId(walk, 10L);
+        walk.setCapacity(2);
+        when(bookingRepository.countByWalkIdAndStatusIn(eq(10L), any())).thenReturn(0L);
+        when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
+        when(waitlistEntryRepository.findByWalkIdAndStatusOrderByPositionAsc(10L, "OFFERED"))
+                .thenReturn(List.of());
+        WaitlistEntry next = new WaitlistEntry();
+        setId(next, 6L);
+        next.setWalkId(10L);
+        next.setUserId(4L);
+        next.setStatus("WAITING");
+        when(waitlistEntryRepository.findByWalkIdAndStatusOrderByPositionAsc(10L, "WAITING"))
+                .thenReturn(List.of(next));
+        when(businessSettingsService.waitlistOfferHours()).thenReturn(2);
+        when(waitlistEntryRepository.save(next)).thenReturn(next);
+
+        waitlistService.cancelActiveForUser(3L);
+
+        assertThat(offered.getStatus()).isEqualTo("CANCELLED");
+        assertThat(next.getStatus()).isEqualTo("OFFERED");
+        verify(notificationService).notifyWaitlistOffer(10L, 4L, 6L);
+    }
+
     private static void setId(Object entity, long id) {
         try {
             var f = entity.getClass().getDeclaredField("id");
