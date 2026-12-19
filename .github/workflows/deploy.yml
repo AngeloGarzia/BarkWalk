@@ -1,0 +1,169 @@
+name: Deploy
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Backend verify
+        run: mvn -B -pl backend -am verify
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend build and tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run test:ci
+
+  backend-image:
+    name: Backend image
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: meta
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/barkwalk-backend"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6.18.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+  frontend-dist:
+    name: Frontend dist
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build production
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          if grep -R -E "localhost:(4200|8080)|http://localhost" dist --include='*.js' --include='*.html' --include='*.webmanifest'; then
+            echo "localhost URL found in production build" >&2
+            exit 1
+          fi
+
+      - name: Archive dist
+        run: |
+          if [ -d frontend/dist/frontend/browser ]; then
+            tar -C frontend/dist/frontend/browser -czf frontend-dist.tar.gz .
+          else
+            tar -C frontend/dist/frontend -czf frontend-dist.tar.gz .
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend-dist.tar.gz
+
+  deploy:
+    name: Deploy over SSH
+    needs: [backend-image, frontend-dist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: frontend-dist
+
+      - name: Copy frontend dist
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          source: frontend-dist.tar.gz
+          target: /tmp/barkwalk-deploy
+
+      - name: Release and healthcheck
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          BACKEND_IMAGE: ${{ needs.backend-image.outputs.image }}:${{ github.sha }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: BACKEND_IMAGE,GHCR_TOKEN,GHCR_USER
+          script: |
+            set -euo pipefail
+            APP_DIR=/srv/barkwalk
+            ENV_FILE="${APP_DIR}/deploy/.env"
+            COMPOSE="docker compose --env-file ${ENV_FILE} -f ${APP_DIR}/deploy/docker-compose.prod.yml"
+            PREV_IMAGE="$(grep -E '^BACKEND_IMAGE=' "${ENV_FILE}" | cut -d= -f2- || true)"
+            mkdir -p /srv/barkwalk/www
+            tar -xzf /tmp/barkwalk-deploy/frontend-dist.tar.gz -C /srv/barkwalk/www
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+            fi
+            sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${BACKEND_IMAGE}|" "${ENV_FILE}"
+            $COMPOSE pull backend
+            $COMPOSE up -d
+            for i in $(seq 1 30); do
+              if $COMPOSE exec -T backend curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then
+                echo "Healthcheck OK"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Healthcheck failed, rolling back"
+            if [ -n "${PREV_IMAGE}" ]; then
+              sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${PREV_IMAGE}|" "${ENV_FILE}"
+              $COMPOSE up -d backend
+            fi
+            exit 1
