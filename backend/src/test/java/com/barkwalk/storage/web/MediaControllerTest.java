@@ -7,8 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StoredImage;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,7 +37,7 @@ class MediaControllerTest {
     // Retourne l'image avec signature valide.
     @Test
     void validSignature_returnsImage() throws Exception {
-        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x11, 0x22};
+        byte[] jpeg = jpegBytes();
         StoredImage stored = storageService.storeImage(
                 "profiles/1", new MockMultipartFile("f", "a.bin", "application/octet-stream", jpeg));
         String url = storageService.publicMediaUrl(stored.storageKey());
@@ -52,7 +55,7 @@ class MediaControllerTest {
     // Retourne 403 avec signature invalide.
     @Test
     void invalidSignature_returns403() throws Exception {
-        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x11};
+        byte[] jpeg = jpegBytes();
         StoredImage stored = storageService.storeImage(
                 "profiles/1", new MockMultipartFile("f", "a.jpg", "image/jpeg", jpeg));
         long exp = Instant.now().plusSeconds(60).getEpochSecond();
@@ -66,7 +69,7 @@ class MediaControllerTest {
     // Retourne 403 avec signature expirée.
     @Test
     void expiredSignature_returns403() throws Exception {
-        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x33};
+        byte[] jpeg = jpegBytes();
         StoredImage stored = storageService.storeImage(
                 "profiles/1", new MockMultipartFile("f", "a.jpg", "image/jpeg", jpeg));
         long exp = Instant.now().minusSeconds(30).getEpochSecond();
@@ -76,5 +79,12 @@ class MediaControllerTest {
                         .param("exp", String.valueOf(exp))
                         .param("sig", sig))
                 .andExpect(status().isForbidden());
+    }
+
+    private static byte[] jpegBytes() throws Exception {
+        BufferedImage image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", out);
+        return out.toByteArray();
     }
 }

@@ -3,9 +3,13 @@ package com.barkwalk.storage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,9 +32,9 @@ class StorageServiceTest {
 
     // Détecte JPEG même avec mauvais type MIME.
     @Test
-    void storeImage_detectsJpegDespiteWrongContentType() {
-        byte[] jpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01, 0x02, 0x03};
-        MockMultipartFile file = new MockMultipartFile("file", "x.bin", "application/octet-stream", jpeg);
+    void storeImage_detectsJpegDespiteWrongContentType() throws Exception {
+        MockMultipartFile file =
+                new MockMultipartFile("file", "x.bin", "application/octet-stream", jpegBytes(8, 8));
 
         StoredImage stored = storageService.storeImage("profiles/1", file);
 
@@ -39,20 +43,34 @@ class StorageServiceTest {
         assertThat(tempDir.resolve(stored.storageKey())).exists();
     }
 
-    // Détecte PNG et WebP selon la signature du fichier.
+    // Détecte PNG ; WebP sans encodeur ImageIO est refusé.
     @Test
-    void storeImage_detectsPngAndWebp() {
-        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    void storeImage_detectsPngAndRejectsUndecodableWebp() throws Exception {
         StoredImage pngStored = storageService.storeImage(
-                "profiles/1", new MockMultipartFile("f", "a.txt", "text/plain", png));
+                "profiles/1", new MockMultipartFile("f", "a.txt", "text/plain", pngBytes(8, 8)));
         assertThat(pngStored.contentType()).isEqualTo("image/png");
 
         byte[] webp = new byte[] {
             0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x01
         };
-        StoredImage webpStored = storageService.storeImage(
-                "profiles/1", new MockMultipartFile("f", "a.txt", "image/jpeg", webp));
-        assertThat(webpStored.contentType()).isEqualTo("image/webp");
+        assertThatThrownBy(() -> storageService.storeImage(
+                        "profiles/1", new MockMultipartFile("f", "a.txt", "image/jpeg", webp)))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void storeImage_stripsGpsExifFromJpeg() throws Exception {
+        byte[] withGps = jpegWithGpsExif(jpegBytes(12, 10));
+        assertThat(indexOf(withGps, "GPS".getBytes(StandardCharsets.US_ASCII))).isGreaterThanOrEqualTo(0);
+
+        StoredImage stored = storageService.storeImage(
+                "profiles/1", new MockMultipartFile("f", "geo.jpg", "image/jpeg", withGps));
+        byte[] saved = Files.readAllBytes(tempDir.resolve(stored.storageKey()));
+        assertThat(indexOf(saved, "Exif".getBytes(StandardCharsets.US_ASCII))).isEqualTo(-1);
+        assertThat(indexOf(saved, "GPS".getBytes(StandardCharsets.US_ASCII))).isEqualTo(-1);
+        assertThat(ImageIO.read(tempDir.resolve(stored.storageKey()).toFile())).isNotNull();
     }
 
     // Refuse les fichiers avec signature d'image inconnue.
@@ -111,5 +129,64 @@ class StorageServiceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    private static byte[] jpegBytes(int w, int h) throws Exception {
+        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", out);
+        return out.toByteArray();
+    }
+
+    private static byte[] pngBytes(int w, int h) throws Exception {
+        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
+    // JPEG minimal + APP1 Exif contenant un IFD GPS (fixture sans donnée personnelle réelle).
+    private static byte[] jpegWithGpsExif(byte[] jpeg) {
+        byte[] exif = gpsExifPayload();
+        int app1Len = exif.length + 2;
+        byte[] out = new byte[jpeg.length + 4 + exif.length];
+        out[0] = jpeg[0];
+        out[1] = jpeg[1];
+        out[2] = (byte) 0xFF;
+        out[3] = (byte) 0xE1;
+        out[4] = (byte) ((app1Len >> 8) & 0xFF);
+        out[5] = (byte) (app1Len & 0xFF);
+        System.arraycopy(exif, 0, out, 6, exif.length);
+        System.arraycopy(jpeg, 2, out, 6 + exif.length, jpeg.length - 2);
+        return out;
+    }
+
+    private static byte[] gpsExifPayload() {
+        // "Exif\0\0" + TIFF LE + IFD0 (GPS pointer) + GPS IFD with ASCII "GPS"
+        byte[] payload = new byte[] {
+            'E', 'x', 'i', 'f', 0, 0,
+            'I', 'I', 0x2A, 0x00,
+            0x08, 0x00, 0x00, 0x00,
+            0x01, 0x00,
+            0x25, (byte) 0x88, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x1A, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00,
+            0x01, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 'G', 'P', 'S', 0x00,
+            0x00, 0x00, 0x00, 0x00
+        };
+        return payload;
+    }
+
+    private static int indexOf(byte[] data, byte[] needle) {
+        outer:
+        for (int i = 0; i <= data.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (data[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
     }
 }

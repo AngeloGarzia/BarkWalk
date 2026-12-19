@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,20 +69,25 @@ public class StorageService {
         if (detected == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : JPEG, PNG, WebP");
         }
-        String key = createObjectKey(folder, "photo." + detected.extension());
+        byte[] raw;
+        try {
+            raw = file.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier image illisible");
+        }
+        ImageSanitizer.SanitizedImage sanitized = ImageSanitizer.sanitize(raw, detected.contentType());
+        String key = createObjectKey(folder, "photo." + sanitized.extension());
         Path target = resolveSafe(key);
         try {
             Path parent = target.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            try (InputStream in = file.getInputStream()) {
-                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            Files.write(target, sanitized.bytes());
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Échec enregistrement image");
         }
-        return new StoredImage(key, detected.contentType());
+        return new StoredImage(key, sanitized.contentType());
     }
 
     public void deleteObject(String storageKey) {
