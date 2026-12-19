@@ -1,5 +1,6 @@
 package com.barkwalk.config;
 
+import com.barkwalk.auth.LegalProperties;
 import com.barkwalk.auth.jwt.JwtProperties;
 import com.barkwalk.common.MailProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -13,7 +14,7 @@ import org.springframework.web.client.RestClient;
 @Configuration
 @EnableCaching
 @EnableScheduling
-@EnableConfigurationProperties({JwtProperties.class, MailProperties.class})
+@EnableConfigurationProperties({JwtProperties.class, MailProperties.class, LegalProperties.class})
 public class AppConfig {
 
     @Bean

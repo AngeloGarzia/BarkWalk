@@ -88,6 +88,8 @@ barkwalk:
     from: ${MAIL_FROM:noreply@barkwalk.local}
     brevo-api-key: ${BREVO_API_KEY:}
     enabled: ${MAIL_ENABLED:true}
+  legal:
+    terms-version: ${TERMS_VERSION:2026-12}
   demo:
     seed-users: false
 

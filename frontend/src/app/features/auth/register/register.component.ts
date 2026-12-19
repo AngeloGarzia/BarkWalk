@@ -40,8 +40,13 @@ import { AuthService } from '../../../core/auth.service';
             />
           </label>
           <label class="check">
-            <input formControlName="acceptCgu" type="checkbox" />
-            J’accepte les CGU et la charte
+            <input formControlName="acceptTerms" type="checkbox" />
+            <span>
+              J’ai plus de 18 ans et j’accepte les
+              <a routerLink="/legal/cgu" (click)="$event.stopPropagation()">CGU</a>
+              et la
+              <a routerLink="/legal/confidentialite" (click)="$event.stopPropagation()">politique de confidentialité</a>
+            </span>
           </label>
           <button type="submit" [disabled]="loading() || form.invalid">
             {{ loading() ? 'Inscription…' : "S'inscrire" }}
@@ -98,9 +103,14 @@ import { AuthService } from '../../../core/auth.service';
       }
       label.check {
         flex-direction: row;
-        align-items: center;
+        align-items: flex-start;
         gap: 0.5rem;
         font-weight: 500;
+      }
+      label.check a {
+        color: var(--forest);
+        font-weight: 700;
+        text-decoration: underline;
       }
       input {
         padding: 0.65rem 0.85rem;
@@ -176,7 +186,7 @@ export class RegisterComponent {
     lastName: ['', Validators.required],
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required, Validators.minLength(8)]],
-    acceptCgu: [false, Validators.requiredTrue],
+    acceptTerms: [false, Validators.requiredTrue],
   });
 
   protected submit(): void {
@@ -187,7 +197,14 @@ export class RegisterComponent {
     this.loading.set(true);
     this.error.set(null);
     const raw = this.form.getRawValue();
-    this.auth.register({ ...raw, cityId: null }).subscribe({
+    this.auth.register({
+      email: raw.email,
+      password: raw.password,
+      firstName: raw.firstName,
+      lastName: raw.lastName,
+      cityId: null,
+      acceptTerms: raw.acceptTerms,
+    }).subscribe({
       next: () => this.router.navigate(['/']),
       error: () => {
         this.error.set("Échec de l'inscription. Cet e-mail est peut-être déjà utilisé.");

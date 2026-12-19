@@ -23,7 +23,7 @@ export interface RegisterRequest {
   firstName: string;
   lastName: string;
   cityId?: number | null;
-  acceptCgu: boolean;
+  acceptTerms: boolean;
 }
 
 const ACCESS_KEY = 'bw_access_token';

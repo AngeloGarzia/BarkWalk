@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.barkwalk.auth.LegalProperties;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
@@ -51,6 +52,8 @@ class AuthServiceTest {
     private JwtService jwtService;
     @Mock
     private AuthenticationManager authenticationManager;
+    @Mock
+    private LegalProperties legalProperties;
 
     @InjectMocks
     private AuthService authService;
@@ -90,6 +93,8 @@ class AuthServiceTest {
         });
         when(profileRepository.save(any(Profile.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        when(legalProperties.getTermsVersion()).thenReturn("2026-12");
+
         TokenResponse tokens =
                 authService.register(new RegisterRequest("Ada@Example.com", "Secret1!", "Ada", "Lovelace", 1L, true));
 
@@ -99,6 +104,36 @@ class AuthServiceTest {
         verify(userRepository).save(userCap.capture());
         assertThat(userCap.getValue().getEmail()).isEqualTo("ada@example.com");
         verify(profileRepository).save(any(Profile.class));
+    }
+
+    // Enregistre l'horodatage et la version des CGU acceptées.
+    @Test
+    void register_storesTermsAcceptanceTimestampAndVersion() {
+        stubTokenIssue();
+        when(legalProperties.getTermsVersion()).thenReturn("2026-12");
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+        when(userRepository.existsByEmailIgnoreCase("pat@example.com")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            try {
+                var f = User.class.getDeclaredField("id");
+                f.setAccessible(true);
+                f.set(u, 7L);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            return u;
+        });
+        when(profileRepository.save(any(Profile.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Instant before = Instant.now();
+        authService.register(new RegisterRequest("pat@example.com", "Secret1!", "Pat", "Martin", 1L, true));
+        Instant after = Instant.now();
+
+        ArgumentCaptor<User> userCap = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(userCap.capture());
+        assertThat(userCap.getValue().getTermsAcceptedAt()).isBetween(before, after);
+        assertThat(userCap.getValue().getTermsVersion()).isEqualTo("2026-12");
     }
 
     // Refuse si l'email existe déjà.

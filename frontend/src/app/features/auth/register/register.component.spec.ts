@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
+import { of } from 'rxjs';
 import { RegisterComponent } from './register.component';
 import { AuthService } from '../../../core/auth.service';
 
@@ -27,6 +28,7 @@ const authStub = {
 
 describe('RegisterComponent', () => {
   beforeEach(async () => {
+    authStub.register.mockReset();
     await TestBed.configureTestingModule({
       imports: [RegisterComponent],
       providers: [
@@ -56,12 +58,62 @@ describe('RegisterComponent', () => {
     const fixture = TestBed.createComponent(RegisterComponent);
     const comp = fixture.componentInstance as any;
     comp.form.setValue({
-      firstName: 'Jean',
-      lastName: 'Dupont',
-      email: 'jean@example.fr',
+      firstName: 'Camille',
+      lastName: 'Martin',
+      email: 'membre@example.com',
       password: 'Password1!',
-      acceptCgu: true,
+      acceptTerms: true,
     });
     expect(comp.form.valid).toBe(true);
+  });
+
+  it('Désactive le bouton tant que les CGU ne sont pas acceptées.', () => {
+    const fixture = TestBed.createComponent(RegisterComponent);
+    const comp = fixture.componentInstance as any;
+    comp.form.setValue({
+      firstName: 'Camille',
+      lastName: 'Martin',
+      email: 'membre@example.com',
+      password: 'Password1!',
+      acceptTerms: false,
+    });
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('J’ai plus de 18 ans');
+    const hrefs = [...fixture.nativeElement.querySelectorAll('a')].map((a: HTMLAnchorElement) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).toContain('/legal/cgu');
+    expect(hrefs).toContain('/legal/confidentialite');
+    comp.form.controls.acceptTerms.setValue(true);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('Envoie acceptTerms à l’inscription.', () => {
+    authStub.register.mockReturnValue(
+      of({
+        accessToken: 'a',
+        refreshToken: 'r',
+        tokenType: 'Bearer',
+        expiresInMinutes: 15,
+        roles: ['USER'],
+      }),
+    );
+    const fixture = TestBed.createComponent(RegisterComponent);
+    const comp = fixture.componentInstance as any;
+    comp.form.setValue({
+      firstName: 'Camille',
+      lastName: 'Martin',
+      email: 'membre@example.com',
+      password: 'Password1!',
+      acceptTerms: true,
+    });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit'));
+    expect(authStub.register).toHaveBeenCalledWith(
+      expect.objectContaining({ acceptTerms: true, email: 'membre@example.com' }),
+    );
   });
 });

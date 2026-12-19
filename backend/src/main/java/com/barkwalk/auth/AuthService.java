@@ -1,5 +1,6 @@
 package com.barkwalk.auth;
 
+import com.barkwalk.auth.LegalProperties;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
@@ -37,6 +38,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
+    private final LegalProperties legalProperties;
 
     public AuthService(
             UserRepository userRepository,
@@ -44,20 +46,22 @@ public class AuthService {
             RefreshTokenRepository refreshTokenRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            AuthenticationManager authenticationManager) {
+            AuthenticationManager authenticationManager,
+            LegalProperties legalProperties) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.authenticationManager = authenticationManager;
+        this.legalProperties = legalProperties;
     }
 
     // Crée le compte et le profil associé. L'e-mail est normalisé avant stockage.
     @Transactional
     public TokenResponse register(RegisterRequest request) {
-        if (!request.acceptCgu()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CGU must be accepted");
+        if (!request.acceptTerms()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terms must be accepted");
         }
         if (userRepository.existsByEmailIgnoreCase(request.email())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
@@ -68,6 +72,8 @@ public class AuthService {
         user.setEmailVerified(false);
         user.setEnabled(true);
         user.setRoles(Set.of(Role.USER));
+        user.setTermsAcceptedAt(Instant.now());
+        user.setTermsVersion(legalProperties.getTermsVersion());
         user = userRepository.save(user);
 
         Profile profile = new Profile();
