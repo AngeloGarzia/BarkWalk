@@ -184,7 +184,9 @@ public class AttendanceService {
                     && !"NO_SHOW".equals(booking.getStatus())) {
                 continue;
             }
-            String dogName = dogRepository.findById(booking.getDogId()).map(d -> d.getName()).orElse("?");
+            String dogName = booking.getDogId() == null
+                    ? "Chien supprimé"
+                    : dogRepository.findById(booking.getDogId()).map(d -> d.getName()).orElse("?");
             String attendanceStatus = attendanceRepository
                     .findByBookingId(booking.getId())
                     .map(Attendance::getDepartureStatus)

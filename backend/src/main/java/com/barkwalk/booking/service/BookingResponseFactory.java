@@ -38,7 +38,7 @@ public class BookingResponseFactory {
 
     public BookingResponse from(Booking booking) {
         Walk walk = walkRepository.findById(booking.getWalkId()).orElse(null);
-        String dogName = dogRepository.findById(booking.getDogId()).map(d -> d.getName()).orElse(null);
+        String dogName = dogName(booking.getDogId());
         return from(booking, walk, dogName);
     }
 
@@ -69,7 +69,7 @@ public class BookingResponseFactory {
 
     public WaitlistEntryResponse from(WaitlistEntry entry) {
         Walk walk = walkRepository.findById(entry.getWalkId()).orElse(null);
-        String dogName = dogRepository.findById(entry.getDogId()).map(d -> d.getName()).orElse(null);
+        String dogName = dogName(entry.getDogId());
         return new WaitlistEntryResponse(
                 entry.getId(),
                 entry.getWalkId(),
@@ -83,6 +83,13 @@ public class BookingResponseFactory {
                 walk != null ? walk.getStartsAt() : null,
                 dogName,
                 organizerDisplayName(walk));
+    }
+
+    private String dogName(Long dogId) {
+        if (dogId == null) {
+            return "Chien supprimé";
+        }
+        return dogRepository.findById(dogId).map(d -> d.getName()).orElse(null);
     }
 
     private String organizerDisplayName(Walk walk) {

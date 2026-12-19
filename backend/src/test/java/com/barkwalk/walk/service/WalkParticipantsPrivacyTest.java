@@ -111,6 +111,35 @@ class WalkParticipantsPrivacyTest {
         assertThat(response.participants().getFirst().displayName()).isEqualTo("Camille D.");
     }
 
+    @Test
+    void participants_nullDogId_showsDeletedDogWithoutLookup() {
+        SecurityTestSupport.authenticate(5L, "walker@example.com", Role.USER, Role.WALKER_STAFF);
+        Walk walk = new Walk();
+        setId(walk, 1L);
+        walk.setWalkerId(7L);
+        when(walkRepository.findById(1L)).thenReturn(Optional.of(walk));
+
+        WalkerProfile wp = new WalkerProfile();
+        setId(wp, 7L);
+        wp.setUserId(5L);
+        when(walkerProfileRepository.findByUserId(5L)).thenReturn(Optional.of(wp));
+
+        Booking booking = new Booking();
+        setId(booking, 50L);
+        booking.setWalkId(1L);
+        booking.setUserId(20L);
+        booking.setDogId(null);
+        booking.setStatus("COMPLETED");
+        when(bookingRepository.findByWalkId(1L)).thenReturn(List.of(booking));
+        when(privacyService.displayName(20L)).thenReturn("Membre supprimé");
+        when(privacyService.phoneForViewer(5L, 20L, 1L)).thenReturn(null);
+
+        var response = walkService.participants(1L);
+        assertThat(response.participants()).hasSize(1);
+        assertThat(response.participants().getFirst().dogName()).isEqualTo("Chien supprimé");
+        assertThat(response.participants().getFirst().dogId()).isNull();
+    }
+
     private static void setId(Object entity, long id) {
         try {
             var f = entity.getClass().getDeclaredField("id");

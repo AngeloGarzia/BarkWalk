@@ -531,7 +531,9 @@ public class WalkService {
             if (!List.of("CONFIRMED", "PENDING_PAYMENT", "COMPLETED").contains(booking.getStatus())) {
                 continue;
             }
-            String dogName = dogRepository.findById(booking.getDogId()).map(d -> d.getName()).orElse("?");
+            String dogName = booking.getDogId() == null
+                    ? "Chien supprimé"
+                    : dogRepository.findById(booking.getDogId()).map(d -> d.getName()).orElse("?");
             String phone = privacyService.phoneForViewer(viewerId, booking.getUserId(), walkId);
             rows.add(new ParticipantResponse(
                     booking.getId(),

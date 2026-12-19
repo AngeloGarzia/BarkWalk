@@ -47,6 +47,9 @@ public class DocumentReminderService {
         Instant now = Instant.now();
         int count = 0;
         for (DogDocument doc : docs) {
+            if (doc.getDogId() == null) {
+                continue;
+            }
             Dog dog = dogRepository.findById(doc.getDogId()).orElse(null);
             if (dog == null) {
                 continue;

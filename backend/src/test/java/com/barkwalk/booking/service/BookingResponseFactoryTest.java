@@ -192,4 +192,35 @@ class BookingResponseFactoryTest {
         BookingResponse response = factory.from(booking);
         assertThat(response.organizerDisplayName()).isEqualTo("Walker");
     }
+
+    @Test
+    void from_nullDogId_returnsDeletedDogNameWithoutLookup() {
+        Booking booking = new Booking();
+        booking.setWalkId(10L);
+        booking.setDogId(null);
+        booking.setUserId(1L);
+        booking.setStatus("COMPLETED");
+
+        when(walkRepository.findById(10L)).thenReturn(Optional.empty());
+        when(privacyService.displayName(1L)).thenReturn("Membre supprimé");
+
+        BookingResponse response = factory.from(booking);
+        assertThat(response.dogId()).isNull();
+        assertThat(response.dogName()).isEqualTo("Chien supprimé");
+    }
+
+    @Test
+    void from_waitlistNullDogId_returnsDeletedDogNameWithoutLookup() {
+        WaitlistEntry entry = new WaitlistEntry();
+        entry.setWalkId(10L);
+        entry.setDogId(null);
+        entry.setPosition(1);
+        entry.setStatus("WAITING");
+
+        when(walkRepository.findById(10L)).thenReturn(Optional.empty());
+
+        WaitlistEntryResponse response = factory.from(entry);
+        assertThat(response.dogId()).isNull();
+        assertThat(response.dogName()).isEqualTo("Chien supprimé");
+    }
 }
