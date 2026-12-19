@@ -29,6 +29,9 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+!deploy/.env.example
+deploy/www/
+deploy/.env
 
 # Docker volumes / local
 *.pid
