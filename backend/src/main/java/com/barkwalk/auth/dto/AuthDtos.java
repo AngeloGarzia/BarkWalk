@@ -19,6 +19,12 @@ public final class AuthDtos {
             @AssertTrue boolean acceptTerms
     ) {}
 
+    public record RegisterResponse(String message) {
+        public static RegisterResponse neutral() {
+            return new RegisterResponse("Vérifiez votre boîte mail");
+        }
+    }
+
     public record LoginRequest(@Email @NotBlank String email, @NotBlank String password) {}
 
     public record TokenResponse(String accessToken, String refreshToken, String tokenType, long expiresInMinutes, Set<String> roles) {}

@@ -92,15 +92,7 @@ describe('RegisterComponent', () => {
   });
 
   it('Envoie acceptTerms à l’inscription.', () => {
-    authStub.register.mockReturnValue(
-      of({
-        accessToken: 'a',
-        refreshToken: 'r',
-        tokenType: 'Bearer',
-        expiresInMinutes: 15,
-        roles: ['USER'],
-      }),
-    );
+    authStub.register.mockReturnValue(of({ message: 'Vérifiez votre boîte mail' }));
     const fixture = TestBed.createComponent(RegisterComponent);
     const comp = fixture.componentInstance as any;
     comp.form.setValue({
@@ -115,5 +107,7 @@ describe('RegisterComponent', () => {
     expect(authStub.register).toHaveBeenCalledWith(
       expect.objectContaining({ acceptTerms: true, email: 'membre@example.com' }),
     );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Vérifiez votre boîte mail');
   });
 });

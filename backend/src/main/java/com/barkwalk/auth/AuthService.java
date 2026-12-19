@@ -3,6 +3,7 @@ package com.barkwalk.auth;
 import com.barkwalk.auth.domain.AuthTokenType;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
+import com.barkwalk.auth.dto.AuthDtos.RegisterResponse;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
 import com.barkwalk.auth.jwt.JwtService;
 import com.barkwalk.common.Role;
@@ -33,8 +34,6 @@ import org.springframework.web.server.ResponseStatusException;
 // leur empreinte.
 @Service
 public class AuthService {
-    private static final int MAX_FAILED_LOGINS = 5;
-    private static final long LOCK_MINUTES = 15;
     private static final int MAX_PASSWORD_BYTES = 72;
 
     private final UserRepository userRepository;
@@ -45,6 +44,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final LegalProperties legalProperties;
     private final AuthTokenService authTokenService;
+    private final LoginLockoutService loginLockoutService;
 
     public AuthService(
             UserRepository userRepository,
@@ -54,7 +54,8 @@ public class AuthService {
             JwtService jwtService,
             AuthenticationManager authenticationManager,
             LegalProperties legalProperties,
-            AuthTokenService authTokenService) {
+            AuthTokenService authTokenService,
+            LoginLockoutService loginLockoutService) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -63,17 +64,20 @@ public class AuthService {
         this.authenticationManager = authenticationManager;
         this.legalProperties = legalProperties;
         this.authTokenService = authTokenService;
+        this.loginLockoutService = loginLockoutService;
     }
 
     // Crée le compte et le profil associé. L'e-mail est normalisé avant stockage.
     @Transactional
-    public TokenResponse register(RegisterRequest request) {
+    public RegisterResponse register(RegisterRequest request) {
         if (!request.acceptTerms()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terms must be accepted");
         }
         assertPasswordBytes(request.password());
-        if (userRepository.existsByEmailIgnoreCase(request.email())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        Optional<User> existing = userRepository.findByEmailIgnoreCase(request.email().trim());
+        if (existing.isPresent()) {
+            authTokenService.sendExistingAccountNotice(existing.get());
+            return RegisterResponse.neutral();
         }
         User user = new User();
         user.setEmail(request.email().trim().toLowerCase());
@@ -95,42 +99,45 @@ public class AuthService {
         profile.setReviewStatus("VALIDATED");
         profileRepository.save(profile);
         authTokenService.sendEmailVerification(user);
-        return issueTokens(user);
+        return RegisterResponse.neutral();
     }
 
     @Transactional
     public TokenResponse login(LoginRequest request) {
+        return login(request, "unknown");
+    }
+
+    @Transactional
+    public TokenResponse login(LoginRequest request, String clientIp) {
         String email = request.email().trim().toLowerCase();
+        String ip = clientIp == null || clientIp.isBlank() ? "unknown" : clientIp;
+        loginLockoutService.applyProgressiveDelay(email);
+        if (loginLockoutService.isPairLocked(email, ip)) {
+            throw invalidCredentials();
+        }
         User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
         if (user != null
                 && user.getLockedUntil() != null
                 && user.getLockedUntil().isAfter(Instant.now())) {
-            throw new ResponseStatusException(HttpStatus.LOCKED, "Account temporarily locked");
+            throw invalidCredentials();
         }
         try {
             authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email, request.password()));
         } catch (Exception ex) {
-            if (user != null) {
-                int attempts = user.getFailedLoginAttempts() + 1;
-                user.setFailedLoginAttempts(attempts);
-                if (attempts >= MAX_FAILED_LOGINS) {
-                    user.setLockedUntil(Instant.now().plusSeconds(LOCK_MINUTES * 60));
-                    user.setFailedLoginAttempts(0);
-                }
-                user.setUpdatedAt(Instant.now());
-                userRepository.save(user);
-            }
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+            loginLockoutService.recordFailure(email, ip, user == null ? null : user.getId());
+            throw invalidCredentials();
         }
-        User ok = userRepository
-                .findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+        User ok = userRepository.findByEmailIgnoreCase(email).orElseThrow(this::invalidCredentials);
         ok.setFailedLoginAttempts(0);
-        ok.setLockedUntil(null);
         ok.setLastLoginAt(Instant.now());
         ok.setUpdatedAt(Instant.now());
         userRepository.save(ok);
+        loginLockoutService.recordSuccess(email, ip);
         return issueTokens(ok);
+    }
+
+    private ResponseStatusException invalidCredentials() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identifiants invalides");
     }
 
     // Rotation avec famille : réutilisation d'un refresh révoqué → révocation de toute la famille.
@@ -234,6 +241,7 @@ public class AuthService {
         user.setLockedUntil(null);
         user.setUpdatedAt(Instant.now());
         userRepository.save(user);
+        loginLockoutService.clearEmail(user.getEmail());
         revokeAllRefreshTokens(user.getId());
     }
 

@@ -92,7 +92,8 @@ class AuthEmailIT {
     @Test
     void unverifiedEmailCannotBook() throws Exception {
         String email = uniqueEmail();
-        String tokens = register(email);
+        register(email);
+        String tokens = login(email);
         mockMvc.perform(post("/api/bookings")
                         .header("Authorization", "Bearer " + jsonField(ACCESS, tokens))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -104,16 +105,12 @@ class AuthEmailIT {
     @Test
     void passwordResetRevokesSessions() throws Exception {
         String email = uniqueEmail();
-        String registered = register(email);
+        register(email);
         String verify = lastToken();
         mockMvc.perform(get("/api/auth/verify-email").param("token", verify)).andExpect(status().isNoContent());
 
-        MvcResult login = mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isOk())
-                .andReturn();
-        String refresh = jsonField(REFRESH, login.getResponse().getContentAsString());
+        String registered = login(email);
+        String refresh = jsonField(REFRESH, registered);
 
         mockMvc.perform(post("/api/auth/forgot-password")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -140,8 +137,8 @@ class AuthEmailIT {
                 .andExpect(status().isUnauthorized());
     }
 
-    private String register(String email) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/auth/register")
+    private void register(String email) throws Exception {
+        mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(
                                 """
@@ -149,6 +146,14 @@ class AuthEmailIT {
                                 """
                                         .formatted(email, PASSWORD)))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.message").value("Vérifiez votre boîte mail"));
+    }
+
+    private String login(String email) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isOk())
                 .andReturn();
         return result.getResponse().getContentAsString();
     }

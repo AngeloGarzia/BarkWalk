@@ -7,10 +7,12 @@ import com.barkwalk.auth.dto.AuthDtos.MagicLinkRequest;
 import com.barkwalk.auth.dto.AuthDtos.MagicLoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RefreshRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
+import com.barkwalk.auth.dto.AuthDtos.RegisterResponse;
 import com.barkwalk.auth.dto.AuthDtos.ResendVerificationRequest;
 import com.barkwalk.auth.dto.AuthDtos.ResetPasswordRequest;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
 import com.barkwalk.auth.dto.AuthDtos.VerifyEmailRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,13 +35,13 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public TokenResponse register(@Valid @RequestBody RegisterRequest request) {
+    public RegisterResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
     }
 
     @PostMapping("/login")
-    public TokenResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public TokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        return authService.login(request, http.getRemoteAddr());
     }
 
     @PostMapping("/refresh")

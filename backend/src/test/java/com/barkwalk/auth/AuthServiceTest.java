@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.barkwalk.auth.domain.AuthTokenType;
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
+import com.barkwalk.auth.dto.AuthDtos.RegisterResponse;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
 import com.barkwalk.auth.jwt.JwtService;
 import com.barkwalk.common.Role;
@@ -59,6 +60,8 @@ class AuthServiceTest {
     private LegalProperties legalProperties;
     @Mock
     private AuthTokenService authTokenService;
+    @Mock
+    private LoginLockoutService loginLockoutService;
 
     @InjectMocks
     private AuthService authService;
@@ -82,9 +85,8 @@ class AuthServiceTest {
     // Normalise l'email et crée le profil utilisateur.
     @Test
     void register_normalizesEmailAndCreatesProfile() {
-        stubTokenIssue();
         when(passwordEncoder.encode(anyString())).thenReturn("hashed");
-        when(userRepository.existsByEmailIgnoreCase("Ada@Example.com")).thenReturn(false);
+        when(userRepository.findByEmailIgnoreCase("Ada@Example.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             try {
@@ -100,11 +102,10 @@ class AuthServiceTest {
 
         when(legalProperties.getTermsVersion()).thenReturn("2026-12");
 
-        TokenResponse tokens =
+        RegisterResponse response =
                 authService.register(new RegisterRequest("Ada@Example.com", PASSWORD, "Ada", "Lovelace", 1L, true));
 
-        assertThat(tokens.accessToken()).isEqualTo("access.jwt");
-        assertThat(tokens.refreshToken()).isNotBlank();
+        assertThat(response.message()).isEqualTo("Vérifiez votre boîte mail");
         ArgumentCaptor<User> userCap = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(userCap.capture());
         assertThat(userCap.getValue().getEmail()).isEqualTo("ada@example.com");
@@ -115,10 +116,9 @@ class AuthServiceTest {
     // Enregistre l'horodatage et la version des CGU acceptées.
     @Test
     void register_storesTermsAcceptanceTimestampAndVersion() {
-        stubTokenIssue();
         when(legalProperties.getTermsVersion()).thenReturn("2026-12");
         when(passwordEncoder.encode(anyString())).thenReturn("hashed");
-        when(userRepository.existsByEmailIgnoreCase("pat@example.com")).thenReturn(false);
+        when(userRepository.findByEmailIgnoreCase("pat@example.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             try {
@@ -142,16 +142,18 @@ class AuthServiceTest {
         assertThat(userCap.getValue().getTermsVersion()).isEqualTo("2026-12");
     }
 
-    // Refuse si l'email existe déjà.
     @Test
-    void register_conflictWhenEmailExists() {
-        when(userRepository.existsByEmailIgnoreCase("ada@example.com")).thenReturn(true);
-        assertThatThrownBy(() -> authService.register(
-                        new RegisterRequest("ada@example.com", PASSWORD, "Ada", "Lovelace", 1L, true)))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+    void register_existingEmailReturnsNeutralBodyAndSendsNotice() {
+        User existing = user(3L, "ada@example.com", Set.of(Role.USER));
+        when(userRepository.findByEmailIgnoreCase("ada@example.com")).thenReturn(Optional.of(existing));
+
+        RegisterResponse response =
+                authService.register(new RegisterRequest("ada@example.com", PASSWORD, "Ada", "Lovelace", 1L, true));
+
+        assertThat(response.message()).isEqualTo("Vérifiez votre boîte mail");
+        verify(authTokenService).sendExistingAccountNotice(existing);
         verify(userRepository, never()).save(any());
+        verify(authTokenService, never()).sendEmailVerification(any());
     }
 
     // Retourne les jetons après authentification.
@@ -166,39 +168,49 @@ class AuthServiceTest {
         verify(authenticationManager).authenticate(any());
     }
 
-    // Refuse le login si le compte est encore verrouillé.
     @Test
-    void login_rejectsLockedAccount() {
+    void login_lockedAccountReturnsInvalidCredentials() {
         User user = user(7L, "user@example.com", Set.of(Role.USER));
         user.setLockedUntil(Instant.now().plus(10, ChronoUnit.MINUTES));
         when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", PASSWORD)))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", PASSWORD), "10.0.0.1"))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> {
                     ResponseStatusException rse = (ResponseStatusException) ex;
-                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                    assertThat(rse.getReason()).isEqualTo("Identifiants invalides");
                 });
         verify(authenticationManager, never()).authenticate(any());
     }
 
-    // Incrémente les échecs et verrouille au 5e essai.
     @Test
-    void login_failedAuth_incrementsAttemptsAndLocksAtMax() {
+    void login_failedAuth_recordsPairFailure() {
         User user = user(7L, "user@example.com", Set.of(Role.USER));
-        user.setFailedLoginAttempts(4);
         when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
         when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("bad"));
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "WrongPassword!")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "WrongPassword12"), "10.0.0.1"))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.UNAUTHORIZED);
 
-        assertThat(user.getLockedUntil()).isAfter(Instant.now());
-        assertThat(user.getFailedLoginAttempts()).isZero();
-        verify(userRepository).save(user);
+        verify(loginLockoutService).recordFailure("user@example.com", "10.0.0.1", 7L);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void login_lockedPairReturnsInvalidCredentials() {
+        when(loginLockoutService.isPairLocked("user@example.com", "10.0.0.1")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", PASSWORD), "10.0.0.1"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                    assertThat(rse.getReason()).isEqualTo("Identifiants invalides");
+                });
+        verify(authenticationManager, never()).authenticate(any());
     }
 
     // Refuse un refresh inconnu.
@@ -329,6 +341,7 @@ class AuthServiceTest {
         assertThat(user.getLockedUntil()).isNull();
         assertThat(user.getFailedLoginAttempts()).isZero();
         assertThat(refresh.isRevoked()).isTrue();
+        verify(loginLockoutService).clearEmail("user@example.com");
     }
 
     private static User user(long id, String email, Set<Role> roles) {

@@ -1,7 +1,7 @@
 // Inscription d'un nouveau compte.
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
 
 @Component({
@@ -14,6 +14,9 @@ import { AuthService } from '../../../core/auth.service';
         <h1>Créer un compte</h1>
         @if (error()) {
           <p class="banner error" role="alert">{{ error() }}</p>
+        }
+        @if (success()) {
+          <p class="banner success" role="status">{{ success() }}</p>
         }
         <form [formGroup]="form" (ngSubmit)="submit()">
           <div class="row">
@@ -175,10 +178,10 @@ import { AuthService } from '../../../core/auth.service';
 })
 export class RegisterComponent {
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
 
   protected readonly error = signal<string | null>(null);
+  protected readonly success = signal<string | null>(null);
   protected readonly loading = signal(false);
 
   protected readonly form = this.fb.nonNullable.group({
@@ -196,6 +199,7 @@ export class RegisterComponent {
     }
     this.loading.set(true);
     this.error.set(null);
+    this.success.set(null);
     const raw = this.form.getRawValue();
     this.auth.register({
       email: raw.email,
@@ -205,9 +209,12 @@ export class RegisterComponent {
       cityId: null,
       acceptTerms: raw.acceptTerms,
     }).subscribe({
-      next: () => this.router.navigate(['/']),
+      next: () => {
+        this.success.set('Vérifiez votre boîte mail');
+        this.loading.set(false);
+      },
       error: () => {
-        this.error.set("Échec de l'inscription. Cet e-mail est peut-être déjà utilisé.");
+        this.error.set("Échec de l'inscription. Réessayez plus tard.");
         this.loading.set(false);
       },
     });

@@ -26,6 +26,10 @@ export interface RegisterRequest {
   acceptTerms: boolean;
 }
 
+export interface RegisterResponse {
+  message: string;
+}
+
 const ACCESS_KEY = 'bw_access_token';
 const REFRESH_KEY = 'bw_refresh_token';
 
@@ -147,10 +151,8 @@ export class AuthService {
     return this.http.post<AuthResponse>('/api/auth/login', payload).pipe(tap((res) => this.store(res)));
   }
 
-  register(payload: RegisterRequest): Observable<AuthResponse> {
-    return this.http
-      .post<AuthResponse>('/api/auth/register', payload)
-      .pipe(tap((res) => this.store(res)));
+  register(payload: RegisterRequest): Observable<RegisterResponse> {
+    return this.http.post<RegisterResponse>('/api/auth/register', payload);
   }
 
   verifyEmail(token: string): Observable<void> {

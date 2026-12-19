@@ -55,6 +55,15 @@ public class AuthTokenService {
                         + "\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
     }
 
+    public void sendExistingAccountNotice(User user) {
+        emailSender.send(
+                user.getEmail(),
+                "Vous avez déjà un compte Bark & Walk",
+                "Bonjour,\n\nUn essai d'inscription a été fait avec cette adresse. Vous avez déjà un compte.\n"
+                        + "Connectez-vous ou réinitialisez votre mot de passe si besoin.\n\n"
+                        + "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
+    }
+
     @Transactional
     public void sendPasswordReset(User user) {
         String raw = issue(user.getId(), AuthTokenType.PASSWORD_RESET, PASSWORD_RESET_TTL);
