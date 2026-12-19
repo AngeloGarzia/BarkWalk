@@ -55,7 +55,7 @@
 - [x] Identifiants publics UUID (users, dogs, walks, bookings, …)
 - [x] Rate-limit / verrouillage login (Bucket4j + compteur échecs)
 - [x] Liens médias signés HMAC (`/api/media/...?exp=&sig=`) ; S3/MinIO à brancher avant prod
-- [ ] Confirmation paiement uniquement via webhook : à verrouiller côté service (confirmPayment browser encore présent)
+- [x] Confirmation paiement uniquement via webhook Stripe signé (`Webhook.constructEvent`, 503 sans secret, 400 si signature invalide)
 - [x] CI : backend `mvn verify` + frontend `npm run test:ci` (Node 24.12)
 
 ## Risques / points ouverts

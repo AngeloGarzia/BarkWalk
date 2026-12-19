@@ -91,8 +91,19 @@ Checkstyle, SpotBugs (+ FindSecBugs), CodeQL et SonarCloud : voir [`docs/QUALITY
 mvn -pl backend -am verify   # inclut checkstyle:check + spotbugs:check
 ```
 
+## Déploiement
+
+Production : un VPS OVH, Docker Compose, Caddy, voir [`docs/DEPLOIEMENT_OVH.md`](docs/DEPLOIEMENT_OVH.md).
+
+- Image backend : `backend/Dockerfile` (`SPRING_PROFILES_ACTIVE=prod`)
+- Stack : `deploy/docker-compose.prod.yml` + `deploy/Caddyfile`
+- Secrets : `deploy/.env` (modèle [`deploy/.env.example`](deploy/.env.example)), jamais commités
+- CI/CD : tag `v*` → [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+
+Le local reste sur le profil `dev` (seed démo, secrets de développement).
+
 ## Avant déploiement
 
-- Migrer le stockage photos/docs du disque local (`barkwalk.storage.local-path`) vers **S3/MinIO** (SDK AWS déjà en dépendance) ; les URLs `/api/media` signées HMAC restent le contrat client.
+- Les uploads prod restent sur le volume Docker `/data/uploads` (contrat `/api/media` signé HMAC). Un stockage S3/MinIO pourra remplacer le disque plus tard.
 - Renseigner un vrai secret `STORAGE_SIGNING_SECRET` (voir `.env.example`) — la valeur de `application.yml` n’est que pour le local.
 - Passer les rôles DB `barkwalk_app` / `_migrator` / `_readonly` en `LOGIN` avec mots de passe hors dépôt (`ALTER ROLE … LOGIN PASSWORD`), puis pointer le datasource app dessus.

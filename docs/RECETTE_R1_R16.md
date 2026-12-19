@@ -15,7 +15,7 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 | R9 Communautaire ack + membre | `BookingService.create` | `BookingServiceTest` community tests | OK |
 | R10 Retrait org | `CommunityOrgService.evaluateRevocation` | `CommunityOrgServiceTest.evaluateRevocation_*` | OK |
 | R11 Capacité com. | `WalkService.assertCapacityAllowed` + settings | `WalkServiceTest.create_community_rejectsCapacityAboveSetting` | OK |
-| R12 Commission indep | `CommissionCalculator` + webhook paiement | `CommissionCalculatorTest`, `PaymentServiceTest` | OK |
+| R12 Commission indep | `CommissionCalculator` + webhook paiement signé | `CommissionCalculatorTest`, `PaymentServiceTest`, `PaymentWebhookIT` | OK |
 | R13 Avis + messagerie | `ReviewService`, `MessagingService` | `ReviewServiceTest`, `MessagingServiceTest` | OK |
 | R14 Adhésion | `MembershipService.activateOnPayment` | `MembershipServiceTest` | OK |
 | R15 Indépendants publish | `WalkerPublishEligibility` | `WalkerPublishEligibilityTest` | OK |
@@ -27,12 +27,31 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 |-------|--------|
 | Catégorie chien 1/2 | Tranché : balades dédiées (`allows_danger_categories`, admin only) |
 | Email | Brevo API (`BREVO_API_KEY`) ou SMTP Brevo |
-| Stripe live | Webhook de dev + signature optionnelle ; pas de Checkout Session complète |
+| Stripe live | Webhook signé (`constructEvent`) ; Checkout Session complète encore à brancher côté création |
 | `INDEP_GUIDED` en DB | V11 : CHECK mis à jour |
 | Rappels J-30/J-7 docs | `DocumentReminderService` + Brevo |
 | Rappel veille de balade | `WalkTomorrowReminderService` |
 | Concurrence dernière place | Lock pessimiste présent ; pas de test multi-thread dédié |
 | Photos profil/chien | Fait : 1–3 photos, URLs signées HMAC, magic bytes, V12 unicité différée |
+
+## Recette prod (VPS OVH)
+
+À jouer après le premier déploiement HTTPS (`docs/DEPLOIEMENT_OVH.md`).
+
+| Contrôle | Attendu |
+|----------|---------|
+| `GET /api/cities?q=Lyon` | 200, villes seed Flyway |
+| Login compte réel | JWT, pas de compte démo |
+| Création de balade | pin + publication |
+| Upload photo | JPEG/PNG/WebP, URL `/api/media` signée |
+| Signature média falsifiée | 403 |
+| `POST /api/payments/webhook` sans signature valide | 400 |
+| Webhook sans `STRIPE_WEBHOOK_SECRET` | 503 |
+| `/actuator/health` depuis Internet | 404 (Caddy) |
+| `/swagger-ui.html` et `/v3/api-docs` | 404 (Caddy) |
+| Port 5432 public | fermé |
+| `manifest.webmanifest` + `ngsw-worker.js` | 200, `Cache-Control: no-cache` |
+| Restauration `deploy/restore.md` | login + photo OK après restore |
 
 ## Commande de vérification
 

@@ -1,0 +1,190 @@
+# Déploiement Bark & Walk sur un VPS OVH
+
+Un seul domaine (ex. `app.mondomaine.fr`), front Angular et API Spring Boot sur la même origine.
+Caddy termine le HTTPS, sert le front et reverse-proxy `/api` vers le backend.
+PostgreSQL 17 reste sur le réseau Docker interne, sans port publié.
+
+Le lancement local (`docker compose up -d` + `mvn spring-boot:run` + `npm start`) reste inchangé : le profil `dev` est toujours le défaut hors conteneur.
+
+## 1. Commander le VPS et poser la clé SSH
+
+1. Commander un VPS OVH Ubuntu 24.04, **2 vCPU / 4 Go RAM** minimum.
+2. Ajouter votre clé SSH publique à la création (ou ensuite dans l’espace client).
+3. Noter l’IPv4 (et l’IPv6 si disponible).
+
+```bash
+ssh ubuntu@IP_DU_VPS
+```
+
+## 2. DNS OVH
+
+Dans la zone DNS OVH du domaine :
+
+| Type | Nom | Cible |
+|------|-----|--------|
+| A | `app` | IPv4 du VPS |
+| AAAA | `app` | IPv6 du VPS (si présent) |
+
+Pas de proxy tiers au départ. Attendre la propagation (`dig +short app.mondomaine.fr`).
+
+## 3. Durcissement Ubuntu
+
+```bash
+sudo adduser barkwalk
+sudo usermod -aG sudo barkwalk
+sudo mkdir -p /home/barkwalk/.ssh
+sudo cp ~/.ssh/authorized_keys /home/barkwalk/.ssh/
+sudo chown -R barkwalk:barkwalk /home/barkwalk/.ssh
+sudo chmod 700 /home/barkwalk/.ssh
+sudo chmod 600 /home/barkwalk/.ssh/authorized_keys
+```
+
+SSH par clé uniquement, root désactivé (`/etc/ssh/sshd_config`) :
+
+```
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+```
+
+```bash
+sudo systemctl reload ssh
+sudo apt-get update
+sudo apt-get install -y ufw fail2ban unattended-upgrades
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+sudo systemctl enable --now fail2ban unattended-upgrades
+
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
+Reconnectez-vous ensuite en `barkwalk@IP_DU_VPS`.
+
+## 4. Docker, Compose et répertoire applicatif
+
+```bash
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo usermod -aG docker barkwalk
+```
+
+Déconnexion / reconnexion, puis :
+
+```bash
+sudo mkdir -p /srv/barkwalk/www /srv/barkwalk/backups /srv/barkwalk/deploy
+sudo chown -R barkwalk:barkwalk /srv/barkwalk
+# Copier le dossier deploy/ du dépôt vers /srv/barkwalk/deploy
+cp deploy/.env.example /srv/barkwalk/deploy/.env
+nano /srv/barkwalk/deploy/.env
+```
+
+Renseigner des secrets forts (32 caractères minimum pour JWT et signature média).
+`SPRING_PROFILES_ACTIVE=prod` est forcé par Compose et par l’image Docker.
+
+## 5. Premier déploiement et vérifications
+
+Le workflow GitHub `deploy.yml` (tag `v*` ou lancement manuel) :
+
+1. vérifie backend + front ;
+2. pousse l’image `ghcr.io/<owner>/barkwalk-backend:<sha>` ;
+3. copie le build Angular vers `/srv/barkwalk/www` ;
+4. `docker compose pull && up -d`, healthcheck, rollback si KO.
+
+Premier démarrage manuel possible :
+
+```bash
+cd /srv/barkwalk
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml pull
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d
+```
+
+Contrôles :
+
+```bash
+curl -fsS https://app.mondomaine.fr/api/cities?q=Lyon
+curl -I https://app.mondomaine.fr/actuator/health   # 404 attendu
+curl -I https://app.mondomaine.fr/swagger-ui.html    # 404 attendu
+```
+
+Puis dans le navigateur : login d’un compte créé (aucun compte démo en prod), création de balade, upload photo, ouverture d’une URL `/api/media/...?exp=&sig=`.
+
+Créer le premier admin hors seed, par exemple via inscription puis promotion SQL contrôlée.
+
+## 6. Webhook Stripe
+
+Dans le dashboard Stripe :
+
+- URL : `https://app.mondomaine.fr/api/payments/webhook`
+- événements : `checkout.session.completed`, `payment_intent.succeeded`
+- coller le secret `whsec_...` dans `STRIPE_WEBHOOK_SECRET`
+
+Sans secret configuré l’API répond **503**. Une signature invalide répond **400**.
+La session Checkout doit porter `metadata.booking_id` ou `metadata.membership_id`.
+
+## 7. E-mails Brevo
+
+Remplacer Mailhog par Brevo :
+
+- `BREVO_API_KEY` (prioritaire), ou SMTP `MAIL_HOST` / `MAIL_USERNAME` / `MAIL_PASSWORD`
+- `MAIL_FROM=noreply@mondomaine.fr`
+- SPF / DKIM / DMARC chez OVH
+
+Tester une inscription ou un magic-link et vérifier la réception.
+
+## 8. Sauvegardes et restauration
+
+```bash
+chmod +x /srv/barkwalk/deploy/backup.sh
+sudo crontab -e
+```
+
+```cron
+0 3 * * * /srv/barkwalk/deploy/backup.sh >> /srv/barkwalk/backups/backup.log 2>&1
+```
+
+Lancer une sauvegarde manuelle, puis suivre [`deploy/restore.md`](../deploy/restore.md) pour un test de restauration.
+Optionnel : `BACKUP_RCLONE_REMOTE` vers un stockage S3-compatible.
+
+## 9. Checklist RGPD minimale
+
+- Mentions légales et politique de confidentialité publiées.
+- Hébergeur : OVH, France (VPS) ; sous-traitants listés (Stripe, Brevo).
+- Durées de conservation : comptes, messages, photos, journaux.
+- Droit d’accès / suppression déjà prévu côté application (`PrivacyService`).
+- Sauvegardes chiffrées ou accès restreint, rotation 14 jours.
+- HTTPS obligatoire, cookies / jetons JWT hors localStorage si évolution ultérieure.
+
+## Secrets GitHub Actions
+
+| Secret | Rôle |
+|--------|------|
+| `SSH_HOST` | IP ou hostname du VPS |
+| `SSH_USER` | utilisateur SSH (`barkwalk`) |
+| `SSH_KEY` | clé privée OpenSSH |
+| `GHCR_TOKEN` | lecture du package GHCR si l’image est privée |
+
+`GITHUB_TOKEN` pousse l’image vers GHCR (permission `packages: write`).
+
+## Test local de la stack prod
+
+```bash
+cd frontend && npm run build
+# copier dist/frontend/browser vers deploy/www
+cp deploy/.env.example deploy/.env   # secrets de test forts, APP_DOMAIN=localhost
+# dans deploy/.env : CADDYFILE=./Caddyfile.local FRONT_DIST=./www HTTP_PORT=8088 HTTPS_PORT=8443
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build
+curl -k https://localhost:8443/api/cities?q=Lyon
+```
