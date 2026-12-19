@@ -153,6 +153,7 @@ jobs:
             fi
             sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${BACKEND_IMAGE}|" "${ENV_FILE}"
             $COMPOSE pull backend
+            bash "${APP_DIR}/deploy/backup.sh"
             $COMPOSE up -d
             for i in $(seq 1 30); do
               if $COMPOSE exec -T backend curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then

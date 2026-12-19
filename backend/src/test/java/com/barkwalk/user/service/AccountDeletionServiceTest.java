@@ -71,6 +71,9 @@ class AccountDeletionServiceTest {
             if (sql.contains("w.status = 'PUBLISHED'")) {
                 return upcomingWalksNone();
             }
+            if (sql.contains("w.status = 'IN_PROGRESS'")) {
+                return upcomingWalksNone();
+            }
             if (sql.contains("barkwalk_anonymize_user")) {
                 return anonymize;
             }
@@ -107,6 +110,9 @@ class AccountDeletionServiceTest {
                 return upcoming;
             }
             if (sql.contains("w.status = 'PUBLISHED'")) {
+                return upcomingWalksNone();
+            }
+            if (sql.contains("w.status = 'IN_PROGRESS'")) {
                 return upcomingWalksNone();
             }
             if (sql.contains("barkwalk_anonymize_user")) {
@@ -155,6 +161,32 @@ class AccountDeletionServiceTest {
                 return upcoming;
             }
             return upcomingWalks;
+        });
+
+        assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(storageService, never()).deleteObject(anyString());
+        verify(waitlistService, never()).cancelActiveForUser(any());
+    }
+
+    @Test
+    void deleteMyAccount_refusesInProgressWalk() {
+        SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
+
+        Query upcoming = mock(Query.class);
+        when(upcoming.setParameter(anyString(), any())).thenReturn(upcoming);
+        when(upcoming.getSingleResult()).thenReturn(0L);
+        Query inProgress = mock(Query.class);
+        when(inProgress.setParameter(anyString(), any())).thenReturn(inProgress);
+        when(inProgress.getSingleResult()).thenReturn(1L);
+        when(entityManager.createNativeQuery(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("FROM bookings") || sql.contains("w.status = 'PUBLISHED'")) {
+                return upcoming;
+            }
+            return inProgress;
         });
 
         assertThatThrownBy(() -> accountDeletionService.deleteMyAccount())

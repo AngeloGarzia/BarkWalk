@@ -69,6 +69,20 @@ public class AccountDeletionService {
                     HttpStatus.CONFLICT, "Annulez ou transférez vos balades à venir d'abord");
         }
 
+        Number inProgressWalks = (Number) entityManager.createNativeQuery(
+                        """
+                        SELECT COUNT(*) FROM walks w
+                        LEFT JOIN walker_profiles wp ON wp.id = w.walker_id
+                        WHERE w.status = 'IN_PROGRESS'
+                          AND (w.organizer_user_id = :id OR wp.user_id = :id)
+                        """)
+                .setParameter("id", userId)
+                .getSingleResult();
+        if (inProgressWalks != null && inProgressWalks.longValue() > 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Une balade est en cours. Terminez-la avant de supprimer le compte.");
+        }
+
         Set<String> keysToDelete = collectStorageKeys(userId);
 
         waitlistService.cancelActiveForUser(userId);
@@ -131,6 +145,16 @@ public class AccountDeletionService {
                         SELECT p.storage_key FROM walk_photos p
                         JOIN walks w ON w.id = p.walk_id
                         WHERE p.kind = 'PROMO' AND w.organizer_user_id = :id
+                        """,
+                        userId));
+        addKeys(
+                keys,
+                queryStrings(
+                        """
+                        SELECT p.storage_key FROM walk_photos p
+                        JOIN walks w ON w.id = p.walk_id
+                        JOIN walker_profiles wp ON wp.id = w.walker_id
+                        WHERE p.kind = 'PROMO' AND wp.user_id = :id
                         """,
                         userId));
         return keys;

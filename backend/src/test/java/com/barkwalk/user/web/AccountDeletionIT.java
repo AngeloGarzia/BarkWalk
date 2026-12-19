@@ -74,7 +74,9 @@ class AccountDeletionIT {
     private String walkerDocKey;
     private String galleryPhotoKey;
     private String promoPhotoKey;
+    private String walkerPromoPhotoKey;
     private long ownedWalkId;
+    private long walkerId;
 
     @BeforeEach
     void seedAccountGraph() throws Exception {
@@ -134,7 +136,7 @@ class AccountDeletionIT {
         String rcProKey = "walkers/" + userId + "/rcpro-scan.pdf";
         writeUpload(diplomaKey);
         writeUpload(rcProKey);
-        long walkerId = jdbc.queryForObject(
+        walkerId = jdbc.queryForObject(
                 """
                 INSERT INTO walker_profiles (
                     user_id, walker_type, status, siret, diploma_key, rc_pro_key, rc_pro_expires_at, stripe_connect_account, bio)
@@ -282,6 +284,32 @@ class AccountDeletionIT {
                 ownedWalkId,
                 userId,
                 promoPhotoKey);
+
+        long walkerWalkId = jdbc.queryForObject(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, walker_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'INDEP_GUIDED', ?, ?, 60, 6, 1500, ?, 'COMPLETED',
+                        ARRAY['LARGE']::text[], ARRAY['MEDIUM']::text[])
+                RETURNING id
+                """,
+                Long.class,
+                cityId,
+                meetingPointId,
+                "Walker " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().minus(5, ChronoUnit.DAYS)),
+                walkerId);
+        walkerPromoPhotoKey = "walks/" + walkerWalkId + "/promo-walker.jpg";
+        writeUpload(walkerPromoPhotoKey);
+        jdbc.update(
+                """
+                INSERT INTO walk_photos (walk_id, uploaded_by, storage_key, content_type, kind, sort_order)
+                VALUES (?, ?, ?, 'image/jpeg', 'PROMO', 0)
+                """,
+                walkerWalkId,
+                userId,
+                walkerPromoPhotoKey);
     }
 
     @Test
@@ -307,10 +335,11 @@ class AccountDeletionIT {
         assertThat(jdbc.queryForObject("SELECT bio FROM walker_profiles WHERE user_id = ?", String.class, userId))
                 .isNull();
         assertThat(jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM walk_photos WHERE storage_key IN (?, ?)",
+                        "SELECT COUNT(*) FROM walk_photos WHERE storage_key IN (?, ?, ?)",
                         Integer.class,
                         galleryPhotoKey,
-                        promoPhotoKey))
+                        promoPhotoKey,
+                        walkerPromoPhotoKey))
                 .isZero();
         assertThat(jdbc.queryForObject(
                         "SELECT diploma_key FROM walker_profiles WHERE user_id = ?", String.class, userId))
@@ -345,6 +374,7 @@ class AccountDeletionIT {
         assertThat(Files.exists(uploads.resolve(walkerDocKey))).isFalse();
         assertThat(Files.exists(uploads.resolve(galleryPhotoKey))).isFalse();
         assertThat(Files.exists(uploads.resolve(promoPhotoKey))).isFalse();
+        assertThat(Files.exists(uploads.resolve(walkerPromoPhotoKey))).isFalse();
     }
 
     @Test
@@ -365,6 +395,56 @@ class AccountDeletionIT {
                 "Upcoming " + UUID.randomUUID(),
                 Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)),
                 userId);
+
+        String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER, Role.WALKER_INDEP));
+        mockMvc.perform(delete("/api/me/account").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT deleted FROM users WHERE id = ?", Boolean.class, userId)).isFalse();
+    }
+
+    @Test
+    void deleteAccount_refusesInProgressWalkAsOrganizer() throws Exception {
+        long cityId = jdbc.queryForObject("SELECT id FROM cities WHERE postal_code = '69001' LIMIT 1", Long.class);
+        long meetingPointId = jdbc.queryForObject(
+                "SELECT id FROM meeting_points WHERE city_id = ? ORDER BY id DESC LIMIT 1", Long.class, cityId);
+        jdbc.update(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, organizer_user_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'COMMUNITY', ?, ?, 60, 6, 0, ?, 'IN_PROGRESS',
+                        ARRAY['LARGE']::text[], ARRAY['MEDIUM']::text[])
+                """,
+                cityId,
+                meetingPointId,
+                "Live " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().minus(10, ChronoUnit.MINUTES)),
+                userId);
+
+        String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER, Role.WALKER_INDEP));
+        mockMvc.perform(delete("/api/me/account").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT deleted FROM users WHERE id = ?", Boolean.class, userId)).isFalse();
+    }
+
+    @Test
+    void deleteAccount_refusesInProgressWalkAsWalker() throws Exception {
+        long cityId = jdbc.queryForObject("SELECT id FROM cities WHERE postal_code = '69001' LIMIT 1", Long.class);
+        long meetingPointId = jdbc.queryForObject(
+                "SELECT id FROM meeting_points WHERE city_id = ? ORDER BY id DESC LIMIT 1", Long.class, cityId);
+        jdbc.update(
+                """
+                INSERT INTO walks (
+                    city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
+                    capacity, price_cents, walker_id, status, accepted_sizes, accepted_energy)
+                VALUES (?, ?, 'INDEP_GUIDED', ?, ?, 60, 6, 1500, ?, 'IN_PROGRESS',
+                        ARRAY['LARGE']::text[], ARRAY['MEDIUM']::text[])
+                """,
+                cityId,
+                meetingPointId,
+                "Live walker " + UUID.randomUUID(),
+                Timestamp.from(Instant.now().minus(10, ChronoUnit.MINUTES)),
+                walkerId);
 
         String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER, Role.WALKER_INDEP));
         mockMvc.perform(delete("/api/me/account").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))

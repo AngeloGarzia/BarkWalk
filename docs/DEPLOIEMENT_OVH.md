@@ -101,7 +101,9 @@ Le workflow GitHub `deploy.yml` (tag `v*` ou lancement manuel) :
 1. vérifie backend + front ;
 2. pousse l’image `ghcr.io/<owner>/barkwalk-backend:<sha>` ;
 3. copie le build Angular vers `/srv/barkwalk/www` ;
-4. `docker compose pull && up -d`, healthcheck, rollback si KO.
+4. sauvegarde bloquante (`deploy/backup.sh`), puis `docker compose pull && up -d`, healthcheck, rollback d’image si KO.
+
+Le rollback d’image **ne défait pas** une migration Flyway déjà appliquée. Dans ce cas, restaurer la sauvegarde prise juste avant le `up -d` ([`deploy/restore.md`](../deploy/restore.md)).
 
 Premier démarrage manuel possible :
 
@@ -171,7 +173,22 @@ Lancer une sauvegarde manuelle, puis suivre [`deploy/restore.md`](../deploy/rest
 (`age -d -i cle.txt`).
 Optionnel : `BACKUP_RCLONE_REMOTE` vers un stockage S3-compatible.
 
-## 9. Checklist RGPD minimale
+Le workflow de déploiement exécute `deploy/backup.sh` **avant** `docker compose up -d`. Un échec de sauvegarde bloque la mise en production, afin de disposer d’un point de restauration avant toute migration Flyway.
+
+## 9. Journaux Docker (limite 6 mois)
+
+Une fois par mois, vérifier la taille des journaux puis effectuer un prune ciblé (images et conteneurs inutilisés, sans volumes) :
+
+```bash
+docker system df
+sudo du -sh /var/lib/docker/containers/*/*-json.log
+docker system prune -f
+docker system df
+```
+
+Ne pas utiliser `docker system prune --volumes` : cela supprimerait les données PostgreSQL et les uploads. Les plafonds `max-size` / `max-file` de Compose limitent déjà chaque journal ; cette passe mensuelle évite l’accumulation au-delà de 6 mois.
+
+## 10. Checklist RGPD minimale
 
 - Mentions légales et politique de confidentialité publiées.
 - Hébergeur : OVH, France (VPS) ; sous-traitants listés (Stripe, Brevo).
