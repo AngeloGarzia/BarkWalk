@@ -18,9 +18,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 // Bout en bout HTTP : le corps brut doit arriver intact jusqu'à la vérification de signature Stripe.
 @SpringBootTest
@@ -31,7 +31,7 @@ class PaymentWebhookIT {
     private static final String SECRET = "whsec_it_secret";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = PostgresTestcontainers.create();
+    static final PostgreSQLContainer<?> POSTGRES = PostgresTestcontainers.create();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
