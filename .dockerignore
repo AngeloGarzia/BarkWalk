@@ -1,0 +1,17 @@
+.git
+.github
+.idea
+.vscode
+**/.angular
+**/node_modules
+**/dist
+**/target
+**/data
+frontend
+docs
+scripts
+*.md
+.env
+.env.*
+!.env.example
+deploy/.env

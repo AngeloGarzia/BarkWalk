@@ -1,0 +1,18 @@
+{
+  "name": "Bark & Walk",
+  "short_name": "BarkWalk",
+  "description": "Balades canines près de chez vous",
+  "theme_color": "#1c3a22",
+  "background_color": "#f4f1ea",
+  "display": "standalone",
+  "scope": "/",
+  "start_url": "/",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}
