@@ -89,11 +89,12 @@ class SchemaIntegrityStep1IT {
         meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc test', '1 rue test', 45.78, 4.85)
+                VALUES (?, ?, '1 rue test', 45.78, 4.85)
                 RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc test " + UUID.randomUUID());
 
         dogId = jdbc.queryForObject(
                 """

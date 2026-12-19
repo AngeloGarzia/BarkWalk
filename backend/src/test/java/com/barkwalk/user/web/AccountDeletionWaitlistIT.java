@@ -77,10 +77,11 @@ class AccountDeletionWaitlistIT {
         long meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc file', '4 rue test', 45.78, 4.85) RETURNING id
+                VALUES (?, ?, '4 rue test', 45.78, 4.85) RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc file " + UUID.randomUUID());
         long walkId = jdbc.queryForObject(
                 """
                 INSERT INTO walks (

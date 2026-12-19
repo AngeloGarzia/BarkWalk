@@ -105,10 +105,11 @@ class PersonalDataExportIT {
         long meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc export', '3 rue test', 45.78, 4.85) RETURNING id
+                VALUES (?, ?, '3 rue test', 45.78, 4.85) RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc export " + UUID.randomUUID());
         long walkId = jdbc.queryForObject(
                 """
                 INSERT INTO walks (

@@ -93,10 +93,11 @@ class DeletedDogBookingViewsIT {
         long meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc chien', '3 rue test', 45.78, 4.85) RETURNING id
+                VALUES (?, ?, '3 rue test', 45.78, 4.85) RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc chien " + UUID.randomUUID());
         walkId = jdbc.queryForObject(
                 """
                 INSERT INTO walks (

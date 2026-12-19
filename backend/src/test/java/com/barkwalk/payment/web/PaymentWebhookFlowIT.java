@@ -78,10 +78,11 @@ class PaymentWebhookFlowIT {
         long meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc webhook', '1 rue test', 45.78, 4.85) RETURNING id
+                VALUES (?, ?, '1 rue test', 45.78, 4.85) RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc webhook " + UUID.randomUUID());
         long dogId = jdbc.queryForObject(
                 """
                 INSERT INTO dogs (

@@ -178,10 +178,11 @@ class AccountDeletionIT {
         long meetingPointId = jdbc.queryForObject(
                 """
                 INSERT INTO meeting_points (city_id, name, address, lat, lng)
-                VALUES (?, 'Parc rgpd', '2 rue test', 45.78, 4.85) RETURNING id
+                VALUES (?, ?, '2 rue test', 45.78, 4.85) RETURNING id
                 """,
                 Long.class,
-                cityId);
+                cityId,
+                "Parc rgpd " + UUID.randomUUID());
         long walkId = jdbc.queryForObject(
                 """
                 INSERT INTO walks (
