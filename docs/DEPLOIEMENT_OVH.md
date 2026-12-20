@@ -125,16 +125,26 @@ Puis dans le navigateur : login d’un compte créé (aucun compte démo en prod
 
 Créer le premier admin hors seed, par exemple via inscription puis promotion SQL contrôlée.
 
-## 6. Webhook Stripe
+## 6. Stripe Checkout et webhook
+
+Le détail (compte test, cartes, `stripe listen`) est dans [`docs/PAIEMENT_STRIPE.md`](PAIEMENT_STRIPE.md).
+
+Dans `deploy/.env` :
+
+- `STRIPE_API_KEY` : `sk_test_...` en recette, `sk_live_...` en production
+- `STRIPE_WEBHOOK_SECRET` : `whsec_...` du webhook de **ce** mode (test ou live)
+- `STRIPE_CHECKOUT_EXPIRES_MINUTES` : 30 minimum (exigence Stripe)
+- `APP_PUBLIC_URL` : origine des pages `/paiement/succes` et `/paiement/annule`
 
 Dans le dashboard Stripe :
 
 - URL : `https://app.mondomaine.fr/api/payments/webhook`
-- événements : `checkout.session.completed`, `payment_intent.succeeded`
+- événements : `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`
 - coller le secret `whsec_...` dans `STRIPE_WEBHOOK_SECRET`
 
 Sans secret configuré l’API répond **503**. Une signature invalide répond **400**.
-La session Checkout doit porter `metadata.booking_id` ou `metadata.membership_id`.
+La session Checkout est créée côté serveur (`POST /api/bookings/{id}/checkout` ou `POST /api/memberships/checkout`) et porte `metadata.booking_id` ou `metadata.membership_id`.
+Le retour navigateur ne confirme jamais un paiement : seul le webhook le fait.
 
 ## 7. E-mails Brevo
 

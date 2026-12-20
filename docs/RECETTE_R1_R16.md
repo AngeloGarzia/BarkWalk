@@ -27,7 +27,7 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 |-------|--------|
 | Catégorie chien 1/2 | Tranché : balades dédiées (`allows_danger_categories`, admin only) |
 | Email | Brevo API (`BREVO_API_KEY`) ou SMTP Brevo |
-| Stripe live | Webhook signé (`constructEvent`) ; Checkout Session complète encore à brancher côté création |
+| Stripe | Checkout Session créée côté serveur ; webhook signé (`constructEvent`) |
 | `INDEP_GUIDED` en DB | V11 : CHECK mis à jour |
 | Rappels J-30/J-7 docs | `DocumentReminderService` + Brevo |
 | Rappel veille de balade | `WalkTomorrowReminderService` |
@@ -52,6 +52,24 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 | Port 5432 public | fermé |
 | `manifest.webmanifest` + `ngsw-worker.js` | 200, `Cache-Control: no-cache` |
 | Restauration `deploy/restore.md` | login + photo OK après restore |
+
+## Recette paiement
+
+À jouer en mode test Stripe (`sk_test_`, voir `docs/PAIEMENT_STRIPE.md`) avec un compte dont l’e-mail est vérifié. Aucune carte réelle.
+
+| Contrôle | Attendu |
+|----------|---------|
+| Réservation `PENDING_PAYMENT` → bouton **Payer** | `POST /api/bookings/{id}/checkout` puis redirection vers la page Stripe hébergée |
+| Double clic sur **Payer** | un seul appel, bouton désactivé |
+| Carte `4242 4242 4242 4242` | retour `/paiement/succes?booking=` ; « Paiement reçu » seulement après confirmation webhook ; réservation `CONFIRMED` |
+| Carte refusée | rester sur Stripe ou retour ; réservation toujours `PENDING_PAYMENT` |
+| Authentification 3-D Secure | challenge Stripe puis même confirmation webhook |
+| Annuler sur Stripe | `/paiement/annule?booking=` ; Réessayer ou revenir à la balade |
+| Montant | identique au prix enregistré sur la réservation ; le client n’envoie ni montant ni URL |
+| Webhook rejoué | un seul paiement |
+| Session expirée / délai `pending_payment_minutes` | réservation `CANCELLED_FREE`, place libérée, liste d’attente proposée |
+| Adhésion depuis le profil → **Payer** | Checkout `mode=payment` ; adhésion `ACTIVE` après webhook |
+| `POST /api/payments/webhook` sans signature valide | 400 |
 
 ## Recette RGPD
 

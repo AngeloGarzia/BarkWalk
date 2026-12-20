@@ -22,6 +22,26 @@ class SecretStartupValidatorTest {
     }
 
     @Test
+    void prod_rejectsStripeApiKeyWithoutSecretPrefix() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setProperty("barkwalk.stripe.api-key", "pk_live_publishable_not_secret");
+        environment.setProperty("stripe.api-key", "pk_live_publishable_not_secret");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("STRIPE_API_KEY");
+    }
+
+    @Test
+    void prod_rejectsWebhookSecretWithoutPrefix() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setProperty("barkwalk.stripe.webhook-secret", "live_webhook_secret_value");
+        environment.setProperty("stripe.webhook-secret", "live_webhook_secret_value");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("STRIPE_WEBHOOK_SECRET");
+    }
+
+    @Test
     void prod_acceptsStrongSecrets() {
         MockEnvironment environment = prodEnvironment();
         assertThatCode(() -> validator.postProcessEnvironment(environment, application)).doesNotThrowAnyException();
@@ -99,7 +119,9 @@ class SecretStartupValidatorTest {
         environment.setProperty("barkwalk.jwt.secret", "prod-jwt-secret-value-32chars-min!!");
         environment.setProperty("barkwalk.storage.signing-secret", "prod-storage-signing-secret-value-32");
         environment.setProperty("barkwalk.stripe.api-key", "sk_live_real_key");
+        environment.setProperty("stripe.api-key", "sk_live_real_key");
         environment.setProperty("barkwalk.stripe.webhook-secret", "whsec_live_real_secret");
+        environment.setProperty("stripe.webhook-secret", "whsec_live_real_secret");
         environment.setProperty("spring.datasource.password", "prod-db-password-strong");
         environment.setProperty("barkwalk.mail.brevo-api-key", "xkeysib-real-brevo-key");
         environment.setProperty("spring.mail.password", "");

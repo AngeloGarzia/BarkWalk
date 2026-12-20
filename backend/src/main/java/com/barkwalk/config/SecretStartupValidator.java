@@ -40,8 +40,12 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
                     "barkwalk.demo.seed-users is only allowed with an explicit dev, local or test profile");
         }
         if (prod) {
-            String stripeApiKey = environment.getProperty("barkwalk.stripe.api-key", "");
-            String stripeWebhookSecret = environment.getProperty("barkwalk.stripe.webhook-secret", "");
+            String stripeApiKey = firstPresent(
+                    environment.getProperty("stripe.api-key", ""),
+                    environment.getProperty("barkwalk.stripe.api-key", ""));
+            String stripeWebhookSecret = firstPresent(
+                    environment.getProperty("stripe.webhook-secret", ""),
+                    environment.getProperty("barkwalk.stripe.webhook-secret", ""));
             String dbPassword = environment.getProperty("spring.datasource.password", "");
             String brevoApiKey = environment.getProperty("barkwalk.mail.brevo-api-key", "");
             String mailPassword = environment.getProperty("spring.mail.password", "");
@@ -51,6 +55,8 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
             requirePresent("spring.datasource.password / DB_PASSWORD", dbPassword);
             rejectWeak("barkwalk.stripe.api-key / STRIPE_API_KEY", stripeApiKey);
             rejectWeak("barkwalk.stripe.webhook-secret / STRIPE_WEBHOOK_SECRET", stripeWebhookSecret);
+            requireStripeApiKey(stripeApiKey);
+            requireWebhookSecret(stripeWebhookSecret);
             rejectWeak("spring.datasource.password / DB_PASSWORD", dbPassword);
             if (mailEnabled) {
                 boolean brevo = brevoApiKey != null && !brevoApiKey.isBlank();
@@ -114,6 +120,25 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
     private static void requirePresent(String name, String value) {
         if (value == null || value.isBlank()) {
             throw new IllegalStateException(name + " is required in prod");
+        }
+    }
+
+    private static String firstPresent(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary;
+        }
+        return fallback == null ? "" : fallback;
+    }
+
+    private static void requireStripeApiKey(String value) {
+        if (value == null || !(value.startsWith("sk_live_") || value.startsWith("sk_test_"))) {
+            throw new IllegalStateException("STRIPE_API_KEY must be a secret key starting with sk_live_ or sk_test_");
+        }
+    }
+
+    private static void requireWebhookSecret(String value) {
+        if (value == null || !value.startsWith("whsec_")) {
+            throw new IllegalStateException("STRIPE_WEBHOOK_SECRET must start with whsec_");
         }
     }
 
