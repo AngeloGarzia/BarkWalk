@@ -12,10 +12,15 @@ import com.barkwalk.booking.dto.BookingDtos.BookingResponse;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.booking.service.BookingService;
 import com.barkwalk.common.Role;
+import com.barkwalk.membership.domain.Membership;
+import com.barkwalk.membership.domain.MembershipPlan;
+import com.barkwalk.membership.repository.MembershipPlanRepository;
+import com.barkwalk.membership.repository.MembershipRepository;
 import com.barkwalk.membership.service.MembershipService;
 import com.barkwalk.payment.domain.Payment;
 import com.barkwalk.payment.domain.WebhookEvent;
 import com.barkwalk.payment.repository.PaymentRepository;
+import com.barkwalk.payment.repository.PaymentSessionRepository;
 import com.barkwalk.payment.repository.WebhookEventRepository;
 import com.barkwalk.support.SecurityTestSupport;
 import com.barkwalk.walk.domain.Walk;
@@ -54,6 +59,12 @@ class PaymentServiceTest {
     private BookingService bookingService;
     @Mock
     private MembershipService membershipService;
+    @Mock
+    private MembershipRepository membershipRepository;
+    @Mock
+    private MembershipPlanRepository membershipPlanRepository;
+    @Mock
+    private PaymentSessionRepository paymentSessionRepository;
     @Mock
     private CommissionCalculator commissionCalculator;
 
@@ -138,8 +149,10 @@ class PaymentServiceTest {
         booking.setUserId(9L);
         booking.setWalkId(1L);
         booking.setPriceCents(2000);
+        booking.setStatus("PENDING_PAYMENT");
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
 
         Walk walk = new Walk();
         walk.setWalkType("INDEP_GUIDED");
@@ -159,11 +172,57 @@ class PaymentServiceTest {
     }
 
     @Test
-    void webhook_ignoresEventTypesThatAreNotPaymentSuccess() {
+    void webhook_expiredSessionReleasesPendingBooking() {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_3")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
         String payload = event("evt_3", "checkout.session.expired", "42", null);
 
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService).expirePendingPayment(42L);
+        verify(bookingService, never()).confirmPayment(any());
+    }
+
+    @Test
+    void webhook_ignoresUnknownEventTypes() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_unknown")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        String payload = "{\"id\":\"evt_unknown\",\"object\":\"event\",\"type\":\"customer.created\","
+                + "\"data\":{\"object\":{\"id\":\"cus_1\"}}}";
+
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService, never()).confirmPayment(any());
+        verify(bookingService, never()).expirePendingPayment(any());
+    }
+
+    @Test
+    void webhook_skipsMismatchedAmount() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_amt")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        booking.setUserId(9L);
+        booking.setWalkId(1L);
+        booking.setPriceCents(2000);
+        booking.setStatus("PENDING_PAYMENT");
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+
+        String payload = "{\"id\":\"evt_amt\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_amt\",\"object\":\"checkout.session\","
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_amt\",\"amount_total\":1500,"
+                + "\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"42\"}}}}";
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService, never()).confirmPayment(any());
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void webhook_ignoresCompletedSessionThatIsNotPaid() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_unpaid")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        String payload = "{\"id\":\"evt_unpaid\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_unpaid\",\"object\":\"checkout.session\","
+                + "\"payment_status\":\"unpaid\",\"amount_total\":2000,\"currency\":\"eur\","
+                + "\"metadata\":{\"booking_id\":\"42\"}}}}";
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(bookingService, never()).confirmPayment(any());
     }
@@ -173,12 +232,13 @@ class PaymentServiceTest {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_m")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        com.barkwalk.membership.domain.Membership membership = new com.barkwalk.membership.domain.Membership();
-        setId(membership, 5L);
-        membership.setUserId(9L);
+        Membership membership = membership(5L, 3L, "INCOMPLETE");
+        when(membershipRepository.findById(5L)).thenReturn(Optional.of(membership));
+        when(membershipPlanRepository.findById(3L)).thenReturn(Optional.of(plan(3L, 4900)));
         when(membershipService.activateOnPayment(5L)).thenReturn(membership);
         when(paymentRepository.findByMembershipId(5L)).thenReturn(Optional.empty());
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
 
         String payload = checkoutCompleted("evt_m", null, "5");
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
@@ -202,6 +262,7 @@ class PaymentServiceTest {
         booking.setUserId(9L);
         booking.setWalkId(1L);
         booking.setPriceCents(1800);
+        booking.setStatus("PENDING_PAYMENT");
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
         when(walkRepository.findById(1L)).thenReturn(Optional.empty());
@@ -209,7 +270,7 @@ class PaymentServiceTest {
 
         String payload = "{\"id\":\"evt_pi\",\"object\":\"event\",\"type\":\"payment_intent.succeeded\","
                 + "\"data\":{\"object\":{\"id\":\"pi_only\",\"object\":\"payment_intent\",\"amount\":1800,"
-                + "\"metadata\":{\"booking_id\":\"42\"}}}}";
+                + "\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"42\"}}}}";
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
 
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
@@ -219,66 +280,49 @@ class PaymentServiceTest {
     }
 
     @Test
-    void webhook_fallsBackToBookingPriceWhenStripeAmountMissing() {
+    void webhook_skipsWhenStripeAmountMissing() {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_fallback")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(bookingService.confirmPayment(42L))
-                .thenReturn(new BookingResponse(
-                        42L, 1L, 2L, "CONFIRMED", 2000, true, Instant.now(), null, false, false,
-                        null, null, null, null, null, null, null));
         Booking booking = new Booking();
         booking.setUserId(9L);
         booking.setWalkId(1L);
         booking.setPriceCents(2000);
+        booking.setStatus("PENDING_PAYMENT");
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
-        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
-        when(walkRepository.findById(1L)).thenReturn(Optional.empty());
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         String payload = "{\"id\":\"evt_fallback\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
                 + "\"data\":{\"object\":{\"id\":\"cs_fallback\",\"object\":\"checkout.session\","
-                + "\"metadata\":{\"booking_id\":\"42\"}}}}";
+                + "\"payment_status\":\"paid\",\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"42\"}}}}";
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
-
-        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentRepository).save(captor.capture());
-        assertThat(captor.getValue().getAmountCents()).isEqualTo(2000);
-        assertThat(captor.getValue().getStripePaymentIntent()).isEqualTo("cs_fallback");
-    }
-
-    @Test
-    void webhook_skipsPaymentWhenBookingMissingOrFree() {
-        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_missing")).thenReturn(false);
-        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(bookingService.confirmPayment(42L))
-                .thenReturn(new BookingResponse(
-                        42L, 1L, 2L, "CONFIRMED", 0, false, Instant.now(), null, false, false,
-                        null, null, null, null, null, null, null));
-        when(bookingRepository.findById(42L)).thenReturn(Optional.empty());
-
-        String payload = checkoutCompleted("evt_missing", "42", null);
-        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService, never()).confirmPayment(any());
         verify(paymentRepository, never()).save(any(Payment.class));
     }
 
     @Test
-    void webhook_membershipFallsBackToMetadataAmount() {
-        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_m2")).thenReturn(false);
+    void webhook_skipsPaymentWhenBookingMissing() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_missing")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-        com.barkwalk.membership.domain.Membership membership = new com.barkwalk.membership.domain.Membership();
-        setId(membership, 5L);
-        membership.setUserId(9L);
-        when(membershipService.activateOnPayment(5L)).thenReturn(membership);
-        when(paymentRepository.findByMembershipId(5L)).thenReturn(Optional.empty());
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookingRepository.findById(42L)).thenReturn(Optional.empty());
 
-        String payload = "{\"id\":\"evt_m2\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
-                + "\"data\":{\"object\":{\"id\":\"cs_m2\",\"object\":\"checkout.session\","
-                + "\"metadata\":{\"membership_id\":\"5\",\"amount_cents\":\"4900\"}}}}";
+        String payload = checkoutCompleted("evt_missing", "42", null);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
-        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentRepository).save(captor.capture());
-        assertThat(captor.getValue().getAmountCents()).isEqualTo(4900);
+        verify(bookingService, never()).confirmPayment(any());
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void webhook_doesNotConfirmCancelledBooking() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_closed")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        booking.setStatus("CANCELLED_FREE");
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+
+        String payload = checkoutCompleted("evt_closed", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(bookingService, never()).confirmPayment(any());
+        verify(paymentRepository, never()).save(any(Payment.class));
     }
 
     @Test
@@ -293,8 +337,10 @@ class PaymentServiceTest {
         booking.setUserId(9L);
         booking.setWalkId(1L);
         booking.setPriceCents(2000);
+        booking.setStatus("CONFIRMED");
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(new Payment()));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
 
         String payload = checkoutCompleted("evt_4", "42", null);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
@@ -332,10 +378,13 @@ class PaymentServiceTest {
         return new PaymentService(
                 webhookEventRepository,
                 paymentRepository,
+                paymentSessionRepository,
                 bookingRepository,
                 walkRepository,
                 bookingService,
                 membershipService,
+                membershipRepository,
+                membershipPlanRepository,
                 commissionCalculator,
                 secret);
     }
@@ -353,10 +402,35 @@ class PaymentServiceTest {
         }
         return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"" + type
                 + "\",\"data\":{\"object\":{\"id\":\"cs_test\",\"object\":\"checkout.session\","
-                + "\"payment_intent\":\"pi_test\",\"amount_total\":"
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_test\",\"amount_total\":"
                 + (bookingId != null ? "2000" : "4900")
-                + ",\"metadata\":{"
+                + ",\"currency\":\"eur\",\"metadata\":{"
                 + metadata + "}}}}";
+    }
+
+    private static Membership membership(long id, long planId, String status) {
+        Membership membership = new Membership();
+        setId(membership, id);
+        membership.setUserId(9L);
+        membership.setPlanId(planId);
+        membership.setStatus(status);
+        return membership;
+    }
+
+    private static MembershipPlan plan(long id, int priceCents) {
+        MembershipPlan plan = new MembershipPlan();
+        setId(plan, id);
+        try {
+            var price = MembershipPlan.class.getDeclaredField("priceCents");
+            price.setAccessible(true);
+            price.set(plan, priceCents);
+            var currency = MembershipPlan.class.getDeclaredField("currency");
+            currency.setAccessible(true);
+            currency.set(plan, "EUR");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return plan;
     }
 
     // Reproduit l'en-tête Stripe-Signature : t=<ts>,v1=HMAC_SHA256(secret, "<ts>.<payload>").

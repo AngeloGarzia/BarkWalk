@@ -301,6 +301,31 @@ class BookingServiceTest {
         assertThat(bookingService.expireUnpaidBookings()).isEqualTo(1);
         assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
         assertThat(booking.getCancellationReason()).isEqualTo("payment_expired");
+        verify(waitlistService).offerNext(booking.getWalkId());
+    }
+
+    @Test
+    void expirePendingPayment_releasesSeatAndOffersWaitlist() {
+        Booking booking = new Booking();
+        booking.setWalkId(10L);
+        booking.setStatus("PENDING_PAYMENT");
+        when(bookingRepository.findById(8L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.save(booking)).thenReturn(booking);
+
+        bookingService.expirePendingPayment(8L);
+
+        assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
+        verify(waitlistService).offerNext(10L);
+    }
+
+    @Test
+    void confirmPayment_doesNotRevertCancelled() {
+        Booking booking = new Booking();
+        booking.setStatus("CANCELLED_FREE");
+        when(bookingRepository.findById(8L)).thenReturn(Optional.of(booking));
+        bookingService.confirmPayment(8L);
+        assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
+        verify(bookingRepository, org.mockito.Mockito.never()).save(any(Booking.class));
     }
 
     // Liste les réservations de l'utilisateur courant.

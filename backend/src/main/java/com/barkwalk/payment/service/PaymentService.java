@@ -5,12 +5,17 @@ import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.booking.service.BookingService;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.membership.domain.Membership;
+import com.barkwalk.membership.domain.MembershipPlan;
+import com.barkwalk.membership.repository.MembershipPlanRepository;
+import com.barkwalk.membership.repository.MembershipRepository;
 import com.barkwalk.membership.service.MembershipService;
 import com.barkwalk.payment.domain.Payment;
+import com.barkwalk.payment.domain.PaymentSession;
 import com.barkwalk.payment.domain.WebhookEvent;
 import com.barkwalk.payment.dto.PaymentDtos.PaymentResponse;
 import com.barkwalk.payment.dto.PaymentDtos.WebhookAck;
 import com.barkwalk.payment.repository.PaymentRepository;
+import com.barkwalk.payment.repository.PaymentSessionRepository;
 import com.barkwalk.payment.repository.WebhookEventRepository;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
@@ -19,7 +24,8 @@ import com.stripe.model.Event;
 import com.stripe.net.Webhook;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,35 +36,44 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class PaymentService {
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final String PROVIDER = "stripe";
-    private static final Set<String> PAYMENT_SUCCESS_EVENTS =
-            Set.of("checkout.session.completed", "payment_intent.succeeded");
+    private static final String EXPECTED_CURRENCY = "eur";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final WebhookEventRepository webhookEventRepository;
     private final PaymentRepository paymentRepository;
+    private final PaymentSessionRepository paymentSessionRepository;
     private final BookingRepository bookingRepository;
     private final WalkRepository walkRepository;
     private final BookingService bookingService;
     private final MembershipService membershipService;
+    private final MembershipRepository membershipRepository;
+    private final MembershipPlanRepository membershipPlanRepository;
     private final CommissionCalculator commissionCalculator;
     private final String webhookSecret;
 
     public PaymentService(
             WebhookEventRepository webhookEventRepository,
             PaymentRepository paymentRepository,
+            PaymentSessionRepository paymentSessionRepository,
             BookingRepository bookingRepository,
             WalkRepository walkRepository,
             BookingService bookingService,
             MembershipService membershipService,
+            MembershipRepository membershipRepository,
+            MembershipPlanRepository membershipPlanRepository,
             CommissionCalculator commissionCalculator,
-            @Value("${barkwalk.stripe.webhook-secret:}") String webhookSecret) {
+            @Value("${stripe.webhook-secret:${barkwalk.stripe.webhook-secret:}}") String webhookSecret) {
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
+        this.paymentSessionRepository = paymentSessionRepository;
         this.bookingRepository = bookingRepository;
         this.walkRepository = walkRepository;
         this.bookingService = bookingService;
         this.membershipService = membershipService;
+        this.membershipRepository = membershipRepository;
+        this.membershipPlanRepository = membershipPlanRepository;
         this.commissionCalculator = commissionCalculator;
         this.webhookSecret = webhookSecret;
     }
@@ -87,24 +102,103 @@ public class PaymentService {
         webhookEvent.setEventId(event.getId());
         webhookEventRepository.save(webhookEvent);
 
-        if (PAYMENT_SUCCESS_EVENTS.contains(event.getType())) {
-            JsonNode root = JSON.readTree(rawPayload);
-            JsonNode object = root.path("data").path("object");
-            // Montant et référence : uniquement l'objet Stripe déjà vérifié, jamais un champ client.
-            String paymentRef = stripePaymentRef(object);
-            Integer stripeAmountCents = stripeAmountCents(object);
-            metadataLong(object, "booking_id").ifPresent(bookingId -> {
-                // Confirmation uniquement côté serveur ; jamais via retour navigateur.
-                bookingService.confirmPayment(bookingId);
-                recordBookingPayment(bookingId, paymentRef, stripeAmountCents);
-            });
-            metadataLong(object, "membership_id").ifPresent(membershipId -> {
-                Membership membership = membershipService.activateOnPayment(membershipId);
-                Integer amount = stripeAmountCents != null ? stripeAmountCents : membershipAmountCents(object);
-                recordMembershipPayment(membership, paymentRef, amount);
-            });
+        JsonNode root = JSON.readTree(rawPayload);
+        JsonNode object = root.path("data").path("object");
+        if ("checkout.session.completed".equals(event.getType())) {
+            if ("paid".equals(textOrNull(object.path("payment_status")))) {
+                confirmPaidObject(object, event.getType());
+            } else {
+                log.warn("Stripe checkout completed without paid status, ignored");
+            }
+        } else if ("payment_intent.succeeded".equals(event.getType())) {
+            confirmPaidObject(object, event.getType());
+        } else if ("checkout.session.expired".equals(event.getType())) {
+            expireCheckout(object);
         }
         return new WebhookAck("ok");
+    }
+
+    private void confirmPaidObject(JsonNode object, String eventType) {
+        Integer stripeAmountCents = stripeAmountCents(object);
+        String currency = stripeCurrency(object);
+        String paymentRef = stripePaymentRef(object);
+        metadataLong(object, "booking_id").ifPresent(bookingId ->
+                confirmBooking(bookingId, paymentRef, stripeAmountCents, currency, eventType));
+        metadataLong(object, "membership_id").ifPresent(membershipId ->
+                confirmMembership(membershipId, paymentRef, stripeAmountCents, currency, eventType));
+        markSession(textOrNull(object.path("id")), "COMPLETE");
+    }
+
+    private void confirmBooking(
+            Long bookingId, String paymentRef, Integer stripeAmountCents, String currency, String eventType) {
+        Booking booking = bookingRepository.findById(bookingId).orElse(null);
+        if (booking == null) {
+            log.warn("Stripe {} ignored: booking missing", eventType);
+            return;
+        }
+        if (isTerminalBooking(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
+            log.warn("Stripe {} ignored: booking already closed id={}", eventType, bookingId);
+            return;
+        }
+        if (!amountMatches(stripeAmountCents, currency, booking.getPriceCents())) {
+            log.warn("Stripe {} amount or currency mismatch for booking id={}", eventType, bookingId);
+            return;
+        }
+        // Confirmation uniquement côté serveur ; jamais via retour navigateur.
+        bookingService.confirmPayment(bookingId);
+        recordBookingPayment(bookingId, booking, paymentRef, booking.getPriceCents());
+    }
+
+    private void confirmMembership(
+            Long membershipId, String paymentRef, Integer stripeAmountCents, String currency, String eventType) {
+        Membership membership = membershipRepository.findById(membershipId).orElse(null);
+        if (membership == null) {
+            log.warn("Stripe {} ignored: membership missing", eventType);
+            return;
+        }
+        if ("CANCELLED".equals(membership.getStatus()) || "EXPIRED".equals(membership.getStatus())) {
+            log.warn("Stripe {} ignored: membership already closed id={}", eventType, membershipId);
+            return;
+        }
+        MembershipPlan plan = membershipPlanRepository.findById(membership.getPlanId()).orElse(null);
+        int expected = plan == null ? -1 : plan.getPriceCents();
+        if (!amountMatches(stripeAmountCents, currency, expected)) {
+            log.warn("Stripe {} amount or currency mismatch for membership id={}", eventType, membershipId);
+            return;
+        }
+        Membership activated = membershipService.activateOnPayment(membershipId);
+        recordMembershipPayment(activated, paymentRef, expected);
+    }
+
+    private void expireCheckout(JsonNode object) {
+        markSession(textOrNull(object.path("id")), "EXPIRED");
+        metadataLong(object, "booking_id").ifPresent(bookingService::expirePendingPayment);
+    }
+
+    private void markSession(String stripeSessionId, String status) {
+        if (stripeSessionId == null || !stripeSessionId.startsWith("cs_")) {
+            return;
+        }
+        paymentSessionRepository.findByStripeSessionId(stripeSessionId).ifPresent(session -> {
+            if ("OPEN".equals(session.getStatus())) {
+                session.setStatus(status);
+                paymentSessionRepository.save(session);
+            }
+        });
+    }
+
+    private static boolean amountMatches(Integer stripeAmountCents, String currency, int expectedCents) {
+        if (stripeAmountCents == null || currency == null || expectedCents < 0) {
+            return false;
+        }
+        return stripeAmountCents == expectedCents && EXPECTED_CURRENCY.equalsIgnoreCase(currency);
+    }
+
+    private static boolean isTerminalBooking(String status) {
+        return "CONFIRMED".equals(status)
+                || "COMPLETED".equals(status)
+                || "CANCELLED_FREE".equals(status)
+                || "CANCELLED_LATE".equals(status);
     }
 
     // Checkout / PaymentIntent : metadata.booking_id et metadata.membership_id posés à la création.
@@ -140,12 +234,8 @@ public class PaymentService {
         return null;
     }
 
-    private static Integer membershipAmountCents(JsonNode object) {
-        JsonNode amountCents = object.path("metadata").path("amount_cents");
-        if (!amountCents.isMissingNode() && !amountCents.isNull() && !amountCents.asString().isBlank()) {
-            return Integer.valueOf(amountCents.asString());
-        }
-        return stripeAmountCents(object);
+    private static String stripeCurrency(JsonNode object) {
+        return textOrNull(object.path("currency"));
     }
 
     private static String textOrNull(JsonNode node) {
@@ -173,12 +263,7 @@ public class PaymentService {
         paymentRepository.save(payment);
     }
 
-    private void recordBookingPayment(Long bookingId, String paymentIntentId, Integer stripeAmountCents) {
-        Booking booking = bookingRepository.findById(bookingId).orElse(null);
-        if (booking == null) {
-            return;
-        }
-        int amountCents = stripeAmountCents != null ? stripeAmountCents : booking.getPriceCents();
+    private void recordBookingPayment(Long bookingId, Booking booking, String paymentIntentId, int amountCents) {
         if (amountCents <= 0) {
             return;
         }

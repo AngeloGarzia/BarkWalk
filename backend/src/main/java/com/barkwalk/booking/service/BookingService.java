@@ -319,8 +319,9 @@ public class BookingService {
         if ("CONFIRMED".equals(booking.getStatus())) {
             return toResponse(booking);
         }
+        // Une réservation déjà close ne revient jamais en arrière.
         if (!"PENDING_PAYMENT".equals(booking.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Booking not awaiting payment");
+            return toResponse(booking);
         }
         booking.setStatus("CONFIRMED");
         booking.setConfirmedAt(Instant.now());
@@ -335,15 +336,29 @@ public class BookingService {
         Instant now = Instant.now();
         int count = 0;
         for (Booking booking : bookingRepository.findByStatusAndPaymentExpiresAtBefore("PENDING_PAYMENT", now)) {
-            booking.setStatus("CANCELLED_FREE");
-            booking.setCancelledAt(now);
-            booking.setCancelledByRole("SYSTEM");
-            booking.setCancellationReason("payment_expired");
-            bookingRepository.save(booking);
-            waitlistService.offerNext(booking.getWalkId());
+            expirePending(booking, now);
             count++;
         }
         return count;
+    }
+
+    /** Expiration d'une session Checkout : même libération de place que l'annulation / R6. */
+    @Transactional
+    public void expirePendingPayment(Long bookingId) {
+        bookingRepository.findById(bookingId).ifPresent(booking -> {
+            if ("PENDING_PAYMENT".equals(booking.getStatus())) {
+                expirePending(booking, Instant.now());
+            }
+        });
+    }
+
+    private void expirePending(Booking booking, Instant now) {
+        booking.setStatus("CANCELLED_FREE");
+        booking.setCancelledAt(now);
+        booking.setCancelledByRole("SYSTEM");
+        booking.setCancellationReason("payment_expired");
+        bookingRepository.save(booking);
+        waitlistService.offerNext(booking.getWalkId());
     }
 
     private BookingResponse toResponse(Booking b) {

@@ -225,15 +225,15 @@ class PaymentWebhookFlowIT {
     private static String bookingPayload(String eventId, long id) {
         return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
                 + "\"data\":{\"object\":{\"id\":\"cs_flow\",\"object\":\"checkout.session\","
-                + "\"payment_intent\":\"pi_flow_booking\",\"amount_total\":2000,"
-                + "\"metadata\":{\"booking_id\":\"" + id + "\"}}}}";
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_flow_booking\",\"amount_total\":2000,"
+                + "\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"" + id + "\"}}}}";
     }
 
     private static String membershipPayload(String eventId, long id) {
         return "{\"id\":\"" + eventId + "\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
                 + "\"data\":{\"object\":{\"id\":\"cs_member\",\"object\":\"checkout.session\","
-                + "\"payment_intent\":\"pi_flow_member\",\"amount_total\":2900,"
-                + "\"metadata\":{\"membership_id\":\"" + id + "\"}}}}";
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_flow_member\",\"amount_total\":2900,"
+                + "\"currency\":\"eur\",\"metadata\":{\"membership_id\":\"" + id + "\"}}}}";
     }
 
     private static String sign(String payload, String secret) throws Exception {
