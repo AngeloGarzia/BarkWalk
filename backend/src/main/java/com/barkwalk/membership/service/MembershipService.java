@@ -59,11 +59,16 @@ public class MembershipService {
         if (membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE").isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Already active member");
         }
-        Membership membership = new Membership();
-        membership.setUserId(userId);
-        membership.setPlanId(plan.getId());
-        membership.setStatus("INCOMPLETE");
-        return toMembership(membershipRepository.save(membership));
+        Membership membership = membershipRepository
+                .findFirstByUserIdAndPlanIdAndStatusOrderByCreatedAtDesc(userId, plan.getId(), "INCOMPLETE")
+                .orElseGet(() -> {
+                    Membership created = new Membership();
+                    created.setUserId(userId);
+                    created.setPlanId(plan.getId());
+                    created.setStatus("INCOMPLETE");
+                    return membershipRepository.save(created);
+                });
+        return toMembership(membership);
     }
 
     /**

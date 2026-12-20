@@ -5,6 +5,10 @@ import com.barkwalk.auth.EmailVerificationService;
 import com.barkwalk.booking.domain.Booking;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.common.SecurityUtils;
+import com.barkwalk.membership.domain.Membership;
+import com.barkwalk.membership.domain.MembershipPlan;
+import com.barkwalk.membership.repository.MembershipPlanRepository;
+import com.barkwalk.membership.repository.MembershipRepository;
 import com.barkwalk.payment.domain.Payment;
 import com.barkwalk.payment.domain.PaymentSession;
 import com.barkwalk.payment.dto.CheckoutDtos.CheckoutUrlResponse;
@@ -43,6 +47,8 @@ public class CheckoutService {
     private final StripeGateway stripeGateway;
     private final EmailVerificationService emailVerificationService;
     private final AppPublicUrlProperties publicUrlProperties;
+    private final MembershipPlanRepository membershipPlanRepository;
+    private final MembershipRepository membershipRepository;
     private final int checkoutExpiresMinutes;
 
     public CheckoutService(
@@ -53,6 +59,8 @@ public class CheckoutService {
             StripeGateway stripeGateway,
             EmailVerificationService emailVerificationService,
             AppPublicUrlProperties publicUrlProperties,
+            MembershipPlanRepository membershipPlanRepository,
+            MembershipRepository membershipRepository,
             @Value("${stripe.checkout.expires-minutes:30}") int checkoutExpiresMinutes) {
         this.bookingRepository = bookingRepository;
         this.walkRepository = walkRepository;
@@ -61,6 +69,8 @@ public class CheckoutService {
         this.stripeGateway = stripeGateway;
         this.emailVerificationService = emailVerificationService;
         this.publicUrlProperties = publicUrlProperties;
+        this.membershipPlanRepository = membershipPlanRepository;
+        this.membershipRepository = membershipRepository;
         this.checkoutExpiresMinutes = checkoutExpiresMinutes;
     }
 
@@ -133,6 +143,78 @@ public class CheckoutService {
         paymentSessionRepository.save(session);
         booking.setStripeSessionId(created.sessionId());
         bookingRepository.save(booking);
+        return new CheckoutUrlResponse(created.url());
+    }
+
+    /**
+     * Adhésion : paiement unique {@code mode=payment}. Le plan a un {@code intervalUnit}
+     * pour la période locale, pas un abonnement Stripe récurrent.
+     */
+    @Transactional
+    public CheckoutUrlResponse startMembershipCheckout(Long planId) {
+        Long userId = SecurityUtils.currentUserId();
+        emailVerificationService.requireVerified(userId);
+        MembershipPlan plan = membershipPlanRepository.findById(planId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found"));
+        if (!plan.isActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Plan inactive");
+        }
+        if (membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE").isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Already active member");
+        }
+        Membership membership = membershipRepository
+                .findFirstByUserIdAndPlanIdAndStatusOrderByCreatedAtDesc(userId, plan.getId(), "INCOMPLETE")
+                .orElseGet(() -> {
+                    Membership created = new Membership();
+                    created.setUserId(userId);
+                    created.setPlanId(plan.getId());
+                    created.setStatus("INCOMPLETE");
+                    return membershipRepository.save(created);
+                });
+        Payment existing = paymentRepository.findByMembershipId(membership.getId()).orElse(null);
+        if (existing != null && "SUCCEEDED".equals(existing.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership already paid");
+        }
+        Instant now = Instant.now();
+        List<PaymentSession> sessions =
+                paymentSessionRepository.findByMembershipIdOrderByAttemptDesc(membership.getId());
+        PaymentSession open = sessions.stream()
+                .filter(session -> "OPEN".equals(session.getStatus()) && session.getExpiresAt().isAfter(now))
+                .findFirst()
+                .orElse(null);
+        if (open != null) {
+            return new CheckoutUrlResponse(open.getCheckoutUrl());
+        }
+        int nextAttempt = sessions.isEmpty() ? 1 : sessions.getFirst().getAttempt() + 1;
+        if (nextAttempt > MAX_ATTEMPTS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Too many checkout attempts");
+        }
+        Instant expiresAt = sessionExpiry(now, now.plus(Duration.ofMinutes(Math.max(checkoutExpiresMinutes, 30))));
+        String base = trimSlash(publicUrlProperties.getPublicUrl());
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put("membership_id", String.valueOf(membership.getId()));
+        CheckoutSessionCreated created = stripeGateway.createCheckoutSession(new CheckoutSessionCreate(
+                "membership-" + membership.getId() + "-" + nextAttempt,
+                "payment",
+                "eur",
+                plan.getPriceCents(),
+                plan.getName() == null ? "Adhésion" : plan.getName(),
+                base + "/paiement/succes?membership=" + membership.getId(),
+                base + "/paiement/annule?membership=" + membership.getId(),
+                "membership-" + membership.getId(),
+                metadata,
+                expiresAt,
+                "fr"));
+        PaymentSession session = new PaymentSession();
+        session.setMembershipId(membership.getId());
+        session.setStripeSessionId(created.sessionId());
+        session.setCheckoutUrl(created.url());
+        session.setAttempt(nextAttempt);
+        session.setStatus("OPEN");
+        session.setAmountCents(plan.getPriceCents());
+        session.setCurrency("EUR");
+        session.setExpiresAt(created.expiresAt() == null ? expiresAt : created.expiresAt());
+        paymentSessionRepository.save(session);
         return new CheckoutUrlResponse(created.url());
     }
 

@@ -51,6 +51,10 @@ class CheckoutServiceTest {
     private StripeGateway stripeGateway;
     @Mock
     private EmailVerificationService emailVerificationService;
+    @Mock
+    private com.barkwalk.membership.repository.MembershipPlanRepository membershipPlanRepository;
+    @Mock
+    private com.barkwalk.membership.repository.MembershipRepository membershipRepository;
 
     private CheckoutService checkoutService;
 
@@ -66,6 +70,8 @@ class CheckoutServiceTest {
                 stripeGateway,
                 emailVerificationService,
                 urls,
+                membershipPlanRepository,
+                membershipRepository,
                 30);
         SecurityTestSupport.authenticate(9L, "u@example.com", Role.USER);
     }
@@ -164,6 +170,41 @@ class CheckoutServiceTest {
     }
 
     @Test
+    void startMembershipCheckout_reusesIncompleteAndReadsPlanPrice() {
+        com.barkwalk.membership.domain.MembershipPlan plan = new com.barkwalk.membership.domain.MembershipPlan();
+        setId(plan, 3L);
+        setField(plan, "name", "Club");
+        setField(plan, "priceCents", 4900);
+        setField(plan, "currency", "EUR");
+        setField(plan, "active", true);
+        when(membershipPlanRepository.findById(3L)).thenReturn(Optional.of(plan));
+        when(membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(9L, "ACTIVE"))
+                .thenReturn(Optional.empty());
+        com.barkwalk.membership.domain.Membership incomplete = new com.barkwalk.membership.domain.Membership();
+        setId(incomplete, 11L);
+        incomplete.setUserId(9L);
+        incomplete.setPlanId(3L);
+        incomplete.setStatus("INCOMPLETE");
+        when(membershipRepository.findFirstByUserIdAndPlanIdAndStatusOrderByCreatedAtDesc(9L, 3L, "INCOMPLETE"))
+                .thenReturn(Optional.of(incomplete));
+        when(paymentRepository.findByMembershipId(11L)).thenReturn(Optional.empty());
+        when(paymentSessionRepository.findByMembershipIdOrderByAttemptDesc(11L)).thenReturn(List.of());
+        when(stripeGateway.createCheckoutSession(any()))
+                .thenReturn(new CheckoutSessionCreated(
+                        "cs_m", "https://checkout.stripe.test/cs_m", Instant.now().plusSeconds(1800)));
+        when(paymentSessionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(checkoutService.startMembershipCheckout(3L).url()).isEqualTo("https://checkout.stripe.test/cs_m");
+        ArgumentCaptor<CheckoutSessionCreate> captor = ArgumentCaptor.forClass(CheckoutSessionCreate.class);
+        verify(stripeGateway).createCheckoutSession(captor.capture());
+        assertThat(captor.getValue().amountCents()).isEqualTo(4900);
+        assertThat(captor.getValue().mode()).isEqualTo("payment");
+        assertThat(captor.getValue().idempotencyKey()).isEqualTo("membership-11-1");
+        assertThat(captor.getValue().metadata()).containsEntry("membership_id", "11");
+        verify(membershipRepository, never()).save(any());
+    }
+
+    @Test
     void startBookingCheckout_rejectsAlreadyPaid() {
         Booking booking = pendingBooking(42L, 9L, 2000);
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
@@ -190,10 +231,14 @@ class CheckoutServiceTest {
     }
 
     private static void setId(Object entity, long id) {
+        setField(entity, "id", id);
+    }
+
+    private static void setField(Object entity, String name, Object value) {
         try {
-            var f = entity.getClass().getDeclaredField("id");
+            var f = entity.getClass().getDeclaredField(name);
             f.setAccessible(true);
-            f.set(entity, id);
+            f.set(entity, value);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
