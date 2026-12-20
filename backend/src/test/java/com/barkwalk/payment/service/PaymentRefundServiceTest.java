@@ -82,6 +82,58 @@ class PaymentRefundServiceTest {
     }
 
     @Test
+    void refundFully_skipsUnpaidOrAlreadyRefunded() {
+        paymentRefundService.refundFully(null, "cancelled_free");
+        Booking unpaid = paidBooking();
+        unpaid.setPaymentRequired(false);
+        paymentRefundService.refundFully(unpaid, "cancelled_free");
+        Booking free = paidBooking();
+        free.setPriceCents(0);
+        paymentRefundService.refundFully(free, "cancelled_free");
+
+        Payment refunded = paidPayment();
+        refunded.setStatus("REFUNDED");
+        refunded.setRefundedAt(java.time.Instant.now());
+        when(paymentRepository.findByBookingId(8L)).thenReturn(Optional.of(refunded));
+        paymentRefundService.refundFully(paidBooking(), "cancelled_free");
+
+        verify(stripeGateway, never()).refundPaymentIntent(any(), any());
+    }
+
+    @Test
+    void refundFully_marksPendingWhenPaymentIntentMissing() {
+        Payment payment = paidPayment();
+        payment.setStripePaymentIntent(null);
+        when(paymentRepository.findByBookingId(8L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(payment)).thenReturn(payment);
+
+        paymentRefundService.refundFully(paidBooking(), "cancelled_free");
+
+        assertThat(payment.getStatus()).isEqualTo("REFUND_PENDING");
+        verify(stripeGateway, never()).refundPaymentIntent(any(), any());
+    }
+
+    @Test
+    void retryPendingRefunds_usesDefaultReasonAndSkipsAlreadyAlerted() {
+        Payment pending = paidPayment();
+        pending.setStatus("REFUND_PENDING");
+        pending.setRefundAttempts(1);
+        pending.setRefundReason(null);
+        Payment alerted = paidPayment();
+        setId(alerted, 4L);
+        alerted.setStatus("REFUND_PENDING");
+        alerted.setRefundAttempts(6);
+        when(paymentRepository.findByStatus("REFUND_PENDING")).thenReturn(List.of(pending, alerted));
+        when(paymentRepository.save(pending)).thenReturn(pending);
+
+        int processed = paymentRefundService.retryPendingRefunds();
+
+        assertThat(processed).isEqualTo(1);
+        verify(stripeGateway).refundPaymentIntent("pi_paid", "refund-booking-8");
+        verify(auditService, never()).log(null, "PAYMENT_REFUND_ALERT", "payment", 4L, "refund_attempts_exhausted");
+    }
+
+    @Test
     void retryPendingRefunds_alertsAfterFiveAttempts() {
         Payment payment = paidPayment();
         payment.setStatus("REFUND_PENDING");
