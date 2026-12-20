@@ -46,8 +46,11 @@ class AuthTokenServiceTest {
 
     @Test
     void consume_rejectsExpiredToken() {
-        AuthToken stored = token("abc", AuthTokenType.EMAIL_VERIFY, Instant.now().minus(1, ChronoUnit.HOURS), null);
-        when(authTokenRepository.findByTokenHash(AuthTokenService.sha256("raw"))).thenReturn(Optional.of(stored));
+        when(authTokenRepository.consumeIfValid(
+                        org.mockito.ArgumentMatchers.eq(AuthTokenService.sha256("raw")),
+                        org.mockito.ArgumentMatchers.eq(AuthTokenType.EMAIL_VERIFY),
+                        any()))
+                .thenReturn(0);
 
         assertThatThrownBy(() -> authTokenService.consume("raw", AuthTokenType.EMAIL_VERIFY))
                 .isInstanceOf(ResponseStatusException.class)
@@ -57,9 +60,11 @@ class AuthTokenServiceTest {
 
     @Test
     void consume_rejectsReusedToken() {
-        AuthToken stored =
-                token("abc", AuthTokenType.EMAIL_VERIFY, Instant.now().plus(1, ChronoUnit.HOURS), Instant.now());
-        when(authTokenRepository.findByTokenHash(AuthTokenService.sha256("raw"))).thenReturn(Optional.of(stored));
+        when(authTokenRepository.consumeIfValid(
+                        org.mockito.ArgumentMatchers.eq(AuthTokenService.sha256("raw")),
+                        org.mockito.ArgumentMatchers.eq(AuthTokenType.EMAIL_VERIFY),
+                        any()))
+                .thenReturn(0);
 
         assertThatThrownBy(() -> authTokenService.consume("raw", AuthTokenType.EMAIL_VERIFY))
                 .isInstanceOf(ResponseStatusException.class)
@@ -69,11 +74,28 @@ class AuthTokenServiceTest {
 
     @Test
     void consume_rejectsForgedToken() {
-        when(authTokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        when(authTokenRepository.consumeIfValid(any(), any(), any())).thenReturn(0);
         assertThatThrownBy(() -> authTokenService.consume("forged", AuthTokenType.PASSWORD_RESET))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void consume_loadsUserAfterAtomicUpdate() {
+        String hash = AuthTokenService.sha256("raw");
+        AuthToken stored = token(hash, AuthTokenType.EMAIL_VERIFY, Instant.now().plus(1, ChronoUnit.HOURS), Instant.now());
+        User user = new User();
+        setId(user, 1L);
+        when(authTokenRepository.consumeIfValid(
+                        org.mockito.ArgumentMatchers.eq(hash),
+                        org.mockito.ArgumentMatchers.eq(AuthTokenType.EMAIL_VERIFY),
+                        any()))
+                .thenReturn(1);
+        when(authTokenRepository.findByTokenHash(hash)).thenReturn(Optional.of(stored));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        assertThat(authTokenService.consume("raw", AuthTokenType.EMAIL_VERIFY)).isSameAs(user);
     }
 
     @Test

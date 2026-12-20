@@ -93,14 +93,13 @@ public class AuthTokenService {
         if (rawToken == null || rawToken.isBlank()) {
             throw invalidToken();
         }
-        AuthToken stored = authTokenRepository.findByTokenHash(sha256(rawToken.trim())).orElseThrow(this::invalidToken);
-        if (stored.getType() != expectedType
-                || stored.getUsedAt() != null
-                || stored.getExpiresAt().isBefore(Instant.now())) {
+        String hash = sha256(rawToken.trim());
+        Instant now = Instant.now();
+        int updated = authTokenRepository.consumeIfValid(hash, expectedType, now);
+        if (updated != 1) {
             throw invalidToken();
         }
-        stored.setUsedAt(Instant.now());
-        authTokenRepository.save(stored);
+        AuthToken stored = authTokenRepository.findByTokenHash(hash).orElseThrow(this::invalidToken);
         return userRepository.findById(stored.getUserId()).orElseThrow(this::invalidToken);
     }
 
