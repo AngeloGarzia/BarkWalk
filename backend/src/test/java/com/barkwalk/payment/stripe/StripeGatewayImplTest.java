@@ -44,4 +44,13 @@ class StripeGatewayImplTest {
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     }
+
+    @Test
+    void refundPaymentIntent_rejectsMissingApiKey() {
+        StripeGatewayImpl gateway = new StripeGatewayImpl("");
+        assertThatThrownBy(() -> gateway.refundPaymentIntent("pi_test", "refund-booking-1"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
 }

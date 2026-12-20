@@ -3,6 +3,7 @@ package com.barkwalk.payment.service;
 import com.barkwalk.booking.domain.Booking;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.booking.service.BookingService;
+import com.barkwalk.common.AuditService;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.membership.domain.Membership;
 import com.barkwalk.membership.domain.MembershipPlan;
@@ -16,6 +17,7 @@ import com.barkwalk.payment.dto.PaymentDtos.WebhookAck;
 import com.barkwalk.payment.repository.PaymentRepository;
 import com.barkwalk.payment.repository.PaymentSessionRepository;
 import com.barkwalk.payment.repository.WebhookEventRepository;
+import com.barkwalk.payment.stripe.StripeGateway;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
 import com.stripe.exception.SignatureVerificationException;
@@ -50,6 +52,8 @@ public class PaymentService {
     private final MembershipRepository membershipRepository;
     private final MembershipPlanRepository membershipPlanRepository;
     private final CommissionCalculator commissionCalculator;
+    private final StripeGateway stripeGateway;
+    private final AuditService auditService;
     private final String webhookSecret;
 
     public PaymentService(
@@ -63,6 +67,8 @@ public class PaymentService {
             MembershipRepository membershipRepository,
             MembershipPlanRepository membershipPlanRepository,
             CommissionCalculator commissionCalculator,
+            StripeGateway stripeGateway,
+            AuditService auditService,
             @Value("${stripe.webhook-secret:${barkwalk.stripe.webhook-secret:}}") String webhookSecret) {
         this.webhookEventRepository = webhookEventRepository;
         this.paymentRepository = paymentRepository;
@@ -74,6 +80,8 @@ public class PaymentService {
         this.membershipRepository = membershipRepository;
         this.membershipPlanRepository = membershipPlanRepository;
         this.commissionCalculator = commissionCalculator;
+        this.stripeGateway = stripeGateway;
+        this.auditService = auditService;
         this.webhookSecret = webhookSecret;
     }
 
@@ -133,14 +141,23 @@ public class PaymentService {
         Booking booking = bookingRepository.findById(bookingId).orElse(null);
         if (booking == null) {
             log.warn("Stripe {} ignored: booking missing", eventType);
+            autoRefund(paymentRef, "refund-booking-" + bookingId, "booking", bookingId, "booking_missing");
             return;
         }
-        if (isTerminalBooking(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
+        if ("CONFIRMED".equals(booking.getStatus())) {
+            // Doublon normal : checkout.session.completed puis payment_intent.succeeded.
+            return;
+        }
+        if (isTerminalBooking(booking.getStatus())) {
             log.warn("Stripe {} ignored: booking already closed id={}", eventType, bookingId);
+            autoRefund(paymentRef, "refund-booking-" + bookingId, "booking", bookingId, "booking_closed");
+            recordClosedBookingRefund(booking, paymentRef);
             return;
         }
         if (!amountMatches(stripeAmountCents, currency, booking.getPriceCents())) {
             log.warn("Stripe {} amount or currency mismatch for booking id={}", eventType, bookingId);
+            autoRefund(paymentRef, "refund-booking-" + bookingId, "booking", bookingId, "amount_mismatch");
+            recordClosedBookingRefund(booking, paymentRef);
             return;
         }
         // Confirmation uniquement côté serveur ; jamais via retour navigateur.
@@ -153,20 +170,68 @@ public class PaymentService {
         Membership membership = membershipRepository.findById(membershipId).orElse(null);
         if (membership == null) {
             log.warn("Stripe {} ignored: membership missing", eventType);
+            autoRefund(
+                    paymentRef, "refund-membership-" + membershipId, "membership", membershipId, "membership_missing");
+            return;
+        }
+        if ("ACTIVE".equals(membership.getStatus())) {
             return;
         }
         if ("CANCELLED".equals(membership.getStatus()) || "EXPIRED".equals(membership.getStatus())) {
             log.warn("Stripe {} ignored: membership already closed id={}", eventType, membershipId);
+            autoRefund(
+                    paymentRef, "refund-membership-" + membershipId, "membership", membershipId, "membership_closed");
             return;
         }
         MembershipPlan plan = membershipPlanRepository.findById(membership.getPlanId()).orElse(null);
         int expected = plan == null ? -1 : plan.getPriceCents();
         if (!amountMatches(stripeAmountCents, currency, expected)) {
             log.warn("Stripe {} amount or currency mismatch for membership id={}", eventType, membershipId);
+            autoRefund(
+                    paymentRef, "refund-membership-" + membershipId, "membership", membershipId, "amount_mismatch");
             return;
         }
         Membership activated = membershipService.activateOnPayment(membershipId);
         recordMembershipPayment(activated, paymentRef, expected);
+    }
+
+    private void autoRefund(
+            String paymentIntentId, String idempotencyKey, String entityType, Long entityId, String reason) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || !paymentIntentId.startsWith("pi_")) {
+            log.warn("Stripe auto-refund skipped: payment intent missing");
+            return;
+        }
+        Optional<Payment> existing = paymentRepository.findByStripePaymentIntent(paymentIntentId);
+        if (existing.isPresent() && existing.get().getRefundedAt() != null) {
+            return;
+        }
+        stripeGateway.refundPaymentIntent(paymentIntentId, idempotencyKey);
+        auditService.log(null, "PAYMENT_AUTO_REFUND", entityType, entityId, reason);
+        existing.ifPresent(payment -> {
+            payment.setStatus("REFUNDED");
+            payment.setRefundAmountCents(payment.getAmountCents());
+            payment.setRefundedAt(java.time.Instant.now());
+            payment.setRefundReason(reason);
+            paymentRepository.save(payment);
+        });
+    }
+
+    private void recordClosedBookingRefund(Booking booking, String paymentIntentId) {
+        if (booking.getId() == null || paymentRepository.findByBookingId(booking.getId()).isPresent()) {
+            return;
+        }
+        Payment payment = new Payment();
+        payment.setUserId(booking.getUserId());
+        payment.setBookingId(booking.getId());
+        payment.setAmountCents(Math.max(booking.getPriceCents(), 0));
+        payment.setPaymentType("BOOKING");
+        payment.setStatus("REFUNDED");
+        payment.setStripePaymentIntent(paymentIntentId);
+        payment.setRefundAmountCents(payment.getAmountCents());
+        payment.setRefundedAt(java.time.Instant.now());
+        payment.setRefundReason("auto_refund");
+        payment.setCommissionCents(0);
+        paymentRepository.save(payment);
     }
 
     private void expireCheckout(JsonNode object) {

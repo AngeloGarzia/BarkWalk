@@ -67,6 +67,10 @@ class PaymentServiceTest {
     private PaymentSessionRepository paymentSessionRepository;
     @Mock
     private CommissionCalculator commissionCalculator;
+    @Mock
+    private com.barkwalk.payment.stripe.StripeGateway stripeGateway;
+    @Mock
+    private com.barkwalk.common.AuditService auditService;
 
     private PaymentService service;
 
@@ -210,9 +214,13 @@ class PaymentServiceTest {
                 + "\"data\":{\"object\":{\"id\":\"cs_amt\",\"object\":\"checkout.session\","
                 + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_amt\",\"amount_total\":1500,"
                 + "\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"42\"}}}}";
+        when(paymentRepository.findByStripePaymentIntent("pi_amt")).thenReturn(Optional.empty());
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        setId(booking, 42L);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(bookingService, never()).confirmPayment(any());
-        verify(paymentRepository, never()).save(any(Payment.class));
+        verify(stripeGateway).refundPaymentIntent("pi_amt", "refund-booking-42");
     }
 
     @Test
@@ -303,11 +311,12 @@ class PaymentServiceTest {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_missing")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(bookingRepository.findById(42L)).thenReturn(Optional.empty());
+        when(paymentRepository.findByStripePaymentIntent("pi_test")).thenReturn(Optional.empty());
 
         String payload = checkoutCompleted("evt_missing", "42", null);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(bookingService, never()).confirmPayment(any());
-        verify(paymentRepository, never()).save(any(Payment.class));
+        verify(stripeGateway).refundPaymentIntent("pi_test", "refund-booking-42");
     }
 
     @Test
@@ -315,31 +324,78 @@ class PaymentServiceTest {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_closed")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         Booking booking = new Booking();
+        setId(booking, 42L);
+        booking.setUserId(9L);
         booking.setStatus("CANCELLED_FREE");
         booking.setPriceCents(2000);
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentRepository.findByStripePaymentIntent("pi_test")).thenReturn(Optional.empty());
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         String payload = checkoutCompleted("evt_closed", "42", null);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(bookingService, never()).confirmPayment(any());
-        verify(paymentRepository, never()).save(any(Payment.class));
+        verify(stripeGateway).refundPaymentIntent("pi_test", "refund-booking-42");
+        assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
+    }
+
+    @Test
+    void webhook_replayedClosedBookingDoesNotRefundTwice() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_closed")).thenReturn(true);
+        String payload = checkoutCompleted("evt_closed", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("duplicate");
+        verify(stripeGateway, never()).refundPaymentIntent(any(), any());
+    }
+
+    @Test
+    void webhook_confirmedBookingDuplicateDoesNotRefund() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_dup_confirm")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        setId(booking, 42L);
+        booking.setStatus("CONFIRMED");
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
+
+        String payload = checkoutCompleted("evt_dup_confirm", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(stripeGateway, never()).refundPaymentIntent(any(), any());
+        verify(bookingService, never()).confirmPayment(any());
+    }
+
+    @Test
+    void webhook_refundFailurePropagates() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_fail")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        setId(booking, 42L);
+        booking.setStatus("CANCELLED_FREE");
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentRepository.findByStripePaymentIntent("pi_test")).thenReturn(Optional.empty());
+        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Paiement indisponible"))
+                .when(stripeGateway)
+                .refundPaymentIntent("pi_test", "refund-booking-42");
+
+        String payload = checkoutCompleted("evt_fail", "42", null);
+        assertThatThrownBy(() -> service.handleWebhook(sign(payload, SECRET), payload))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_GATEWAY);
     }
 
     @Test
     void webhook_skipsExistingBookingPayment() {
         when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_4")).thenReturn(false);
         when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(bookingService.confirmPayment(42L))
-                .thenReturn(new BookingResponse(
-                        42L, 1L, 2L, "CONFIRMED", 2000, true, Instant.now(), null, false, false,
-                        null, null, null, null, null, null, null));
         Booking booking = new Booking();
         booking.setUserId(9L);
         booking.setWalkId(1L);
         booking.setPriceCents(2000);
         booking.setStatus("CONFIRMED");
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
-        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(new Payment()));
         when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
 
         String payload = checkoutCompleted("evt_4", "42", null);
@@ -386,6 +442,8 @@ class PaymentServiceTest {
                 membershipRepository,
                 membershipPlanRepository,
                 commissionCalculator,
+                stripeGateway,
+                auditService,
                 secret);
     }
 

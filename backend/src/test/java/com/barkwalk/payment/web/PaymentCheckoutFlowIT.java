@@ -228,5 +228,10 @@ class PaymentCheckoutFlowIT {
         public void expireSession(String sessionId) {
             // pas d'appel réseau
         }
+
+        @Override
+        public void refundPaymentIntent(String paymentIntentId, String idempotencyKey) {
+            // pas d'appel réseau
+        }
     }
 }

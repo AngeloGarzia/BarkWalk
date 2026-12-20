@@ -1,8 +1,10 @@
 package com.barkwalk.payment.stripe;
 
 import com.stripe.exception.StripeException;
+import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
+import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.time.Instant;
 import java.util.Map;
@@ -64,6 +66,28 @@ public class StripeGatewayImpl implements StripeGateway {
             Session.retrieve(sessionId, options).expire(options);
         } catch (StripeException ex) {
             log.warn("Stripe checkout session expire failed");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Paiement indisponible");
+        }
+    }
+
+    @Override
+    public void refundPaymentIntent(String paymentIntentId, String idempotencyKey) {
+        if (paymentIntentId == null || paymentIntentId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Paiement indisponible");
+        }
+        requireApiKey();
+        try {
+            RefundCreateParams params = RefundCreateParams.builder()
+                    .setPaymentIntent(paymentIntentId)
+                    .setReason(RefundCreateParams.Reason.REQUESTED_BY_CUSTOMER)
+                    .build();
+            RequestOptions options = RequestOptions.builder()
+                    .setApiKey(apiKey)
+                    .setIdempotencyKey(idempotencyKey)
+                    .build();
+            Refund.create(params, options);
+        } catch (StripeException ex) {
+            log.warn("Stripe refund failed");
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Paiement indisponible");
         }
     }
