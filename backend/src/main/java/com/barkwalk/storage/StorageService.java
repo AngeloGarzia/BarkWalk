@@ -26,8 +26,6 @@ public class StorageService {
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final byte[] JPEG_MAGIC = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
     private static final byte[] PNG_MAGIC = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47};
-    private static final byte[] RIFF_MAGIC = new byte[] {0x52, 0x49, 0x46, 0x46};
-    private static final byte[] WEBP_MAGIC = new byte[] {0x57, 0x45, 0x42, 0x50};
 
     private final String bucket;
     private final int signedUrlMinutes;
@@ -77,7 +75,7 @@ public class StorageService {
         byte[] header = bytes.length >= 12 ? Arrays.copyOf(bytes, 12) : bytes;
         DetectedImage detected = detectImage(header);
         if (detected == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : JPEG, PNG, WebP");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : JPEG, PNG");
         }
         ImageSanitizer.SanitizedImage sanitized = ImageSanitizer.sanitize(bytes, detected.contentType());
         String key = createObjectKey(folder, "photo." + sanitized.extension());
@@ -175,14 +173,6 @@ public class StorageService {
         }
         if (header.length >= 4 && startsWith(header, PNG_MAGIC)) {
             return new DetectedImage("image/png", "png");
-        }
-        if (header.length >= 12
-                && startsWith(header, RIFF_MAGIC)
-                && header[8] == WEBP_MAGIC[0]
-                && header[9] == WEBP_MAGIC[1]
-                && header[10] == WEBP_MAGIC[2]
-                && header[11] == WEBP_MAGIC[3]) {
-            return new DetectedImage("image/webp", "webp");
         }
         return null;
     }

@@ -43,9 +43,9 @@ class StorageServiceTest {
         assertThat(tempDir.resolve(stored.storageKey())).exists();
     }
 
-    // Détecte PNG ; WebP sans encodeur ImageIO est refusé.
+    // Détecte PNG ; WebP n'est plus un format d'upload accepté.
     @Test
-    void storeImage_detectsPngAndRejectsUndecodableWebp() throws Exception {
+    void storeImage_detectsPngAndRejectsWebp() throws Exception {
         StoredImage pngStored = storageService.storeImage(
                 "profiles/1", new MockMultipartFile("f", "a.txt", "text/plain", pngBytes(8, 8)));
         assertThat(pngStored.contentType()).isEqualTo("image/png");
@@ -56,8 +56,11 @@ class StorageServiceTest {
         assertThatThrownBy(() -> storageService.storeImage(
                         "profiles/1", new MockMultipartFile("f", "a.txt", "image/jpeg", webp)))
                 .isInstanceOf(ResponseStatusException.class)
-                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(rse.getReason()).isEqualTo("Formats acceptés : JPEG, PNG");
+                });
     }
 
     @Test

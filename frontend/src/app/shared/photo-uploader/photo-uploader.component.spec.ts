@@ -90,6 +90,21 @@ describe('PhotoUploaderComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Signaler cette photo');
   });
 
+  it('Refuse le WebP et n’accepte que JPEG et PNG.', () => {
+    const fixture = TestBed.createComponent(PhotoUploaderComponent);
+    fixture.componentInstance.uploadUrl = '/api/test/photos';
+    fixture.detectChanges();
+    const fileInput = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.accept).toBe('image/jpeg,image/png');
+    expect(fixture.nativeElement.textContent).toContain('JPEG / PNG · max 5 Mo');
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.webp', { type: 'image/webp' });
+    Object.defineProperty(fileInput, 'files', { value: [file] });
+    fileInput.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Formats acceptés : JPEG, PNG');
+  });
+
   it('Charge les photos initiales via le setter initialPhotos.', () => {
     const fixture = TestBed.createComponent(PhotoUploaderComponent);
     fixture.componentInstance.uploadUrl = '/api/test/photos';

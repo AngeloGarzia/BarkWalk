@@ -32,7 +32,7 @@ final class ImageSanitizer {
             }
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
-                throw bad("Formats acceptés : JPEG, PNG, WebP");
+                throw bad("Formats acceptés : JPEG, PNG");
             }
             ImageReader reader = readers.next();
             try {

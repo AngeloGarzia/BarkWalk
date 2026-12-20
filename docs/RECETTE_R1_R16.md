@@ -43,7 +43,7 @@ Date : 2026-11-26 — étapes 1–13 implémentées côté serveur.
 | `GET /api/cities?q=Lyon` | 200, villes seed Flyway |
 | Login compte réel | JWT, pas de compte démo |
 | Création de balade | pin + publication |
-| Upload photo | JPEG/PNG/WebP, URL `/api/media` signée |
+| Upload photo | JPEG/PNG, URL `/api/media` signée |
 | Signature média falsifiée | 403 |
 | `POST /api/payments/webhook` sans signature valide | 400 |
 | Webhook sans `STRIPE_WEBHOOK_SECRET` | 503 |

@@ -67,7 +67,7 @@ export interface PhotoItem {
                 Fichier
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/jpeg,image/png"
                   (change)="onFile($event)"
                   [disabled]="uploading() || !canUploadNow()"
                 />
@@ -94,7 +94,7 @@ export interface PhotoItem {
             @if (uploading()) {
               <span class="hint">Envoi…</span>
             } @else {
-              <span class="hint">JPEG / PNG / WebP · max 5 Mo</span>
+              <span class="hint">JPEG / PNG · max 5 Mo</span>
             }
           </li>
         }
@@ -523,8 +523,8 @@ export class PhotoUploaderComponent implements OnDestroy {
       this.error.set(`Maximum ${this.max} photos`);
       return;
     }
-    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type) && !file.type.startsWith('image/')) {
-      this.error.set('Formats acceptés : JPEG, PNG, WebP');
+    if (!/^image\/(jpeg|jpg|png)$/i.test(file.type)) {
+      this.error.set('Formats acceptés : JPEG, PNG');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
