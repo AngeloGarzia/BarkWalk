@@ -62,6 +62,12 @@ management:
     mail:
       enabled: false
 
+stripe:
+  api-key: ${STRIPE_API_KEY:}
+  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+  checkout:
+    expires-minutes: ${STRIPE_CHECKOUT_EXPIRES_MINUTES:30}
+
 barkwalk:
   cors:
     allowed-origins: http://localhost:4200
