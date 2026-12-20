@@ -15,7 +15,7 @@
     <description>API REST Spring Boot pour BarkWalk</description>
 
     <properties>
-        <jjwt.version>0.12.6</jjwt.version>
+        <jjwt.version>0.13.0</jjwt.version>
         <stripe.version>28.3.0</stripe.version>
         <aws.sdk.version>2.30.21</aws.sdk.version>
         <bucket4j.version>8.14.0</bucket4j.version>
