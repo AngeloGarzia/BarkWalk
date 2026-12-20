@@ -75,7 +75,7 @@ public class WalkPhotoService {
 
         long count = assertQuota(walkId, kind);
         StoredImage stored = storageService.storeImage("walks/" + walkId + "/" + kind.toLowerCase(), file);
-        return persist(walkId, kind, userId, stored, count, null, true);
+        return persist(walkId, kind, userId, stored, count, null, true, null);
     }
 
     @Transactional
@@ -95,7 +95,7 @@ public class WalkPhotoService {
         DownloadedWebImage downloaded = wikimediaImageClient.downloadForImport(pageTitle);
         StoredImage stored = storageService.storeImageBytes(
                 "walks/" + walkId + "/" + kind.toLowerCase(), downloaded.bytes());
-        return persist(walkId, kind, userId, stored, count, downloaded.caption(), true);
+        return persist(walkId, kind, userId, stored, count, downloaded.caption(), true, downloaded);
     }
 
     @Transactional
@@ -155,6 +155,13 @@ public class WalkPhotoService {
                 .toList();
     }
 
+    public WalkPhoto firstPromo(Long walkId) {
+        return walkPhotoRepository.findByWalkIdAndKindOrderBySortOrderAsc(walkId, KIND_PROMO).stream()
+                .filter(p -> !p.isHidden())
+                .findFirst()
+                .orElse(null);
+    }
+
     public long galleryCount(Long walkId) {
         return walkPhotoRepository.countByWalkIdAndKind(walkId, KIND_GALLERY);
     }
@@ -181,7 +188,8 @@ public class WalkPhotoService {
             StoredImage stored,
             long count,
             String caption,
-            boolean consentConfirmed) {
+            boolean consentConfirmed,
+            DownloadedWebImage attribution) {
         StorageTx.deleteOnRollback(storageService, stored.storageKey());
         WalkPhoto photo = new WalkPhoto();
         photo.setWalkId(walkId);
@@ -192,6 +200,12 @@ public class WalkPhotoService {
         photo.setSortOrder((short) count);
         photo.setCaption(caption);
         photo.setConsentConfirmed(consentConfirmed);
+        if (attribution != null) {
+            photo.setSourceUrl(attribution.sourceUrl());
+            photo.setAuthor(attribution.author());
+            photo.setLicenseShortName(attribution.licenseShortName());
+            photo.setLicenseUrl(attribution.licenseUrl());
+        }
         return toResponse(walkPhotoRepository.save(photo));
     }
 
@@ -253,6 +267,10 @@ public class WalkPhotoService {
                 photo.getCaption(),
                 photo.getUploadedBy(),
                 privacyService.displayName(photo.getUploadedBy()),
-                photo.getCreatedAt());
+                photo.getCreatedAt(),
+                photo.getSourceUrl(),
+                photo.getAuthor(),
+                photo.getLicenseShortName(),
+                photo.getLicenseUrl());
     }
 }

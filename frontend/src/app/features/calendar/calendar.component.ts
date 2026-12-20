@@ -29,6 +29,7 @@ import { fr } from 'date-fns/locale';
 import { fromEvent } from 'rxjs';
 import { WalkDifficultyBarComponent } from '../../shared/walk-difficulty-bar/walk-difficulty-bar.component';
 import { WalkRouteBadgeComponent } from '../../shared/walk-route-badge/walk-route-badge.component';
+import { PhotoCreditComponent } from '../../shared/photo-credit/photo-credit.component';
 import {
   bookingStatusLabel,
   energyLabel,
@@ -76,6 +77,10 @@ interface WalkDetail {
   archivedAt?: string | null;
   attendanceValidatedAt?: string | null;
   promoPhotoUrls?: string[] | null;
+  promoPhotoAuthor?: string | null;
+  promoPhotoLicenseShortName?: string | null;
+  promoPhotoLicenseUrl?: string | null;
+  promoPhotoSourceUrl?: string | null;
   galleryCount?: number;
   acceptedSizes?: string[] | null;
   acceptedEnergy?: string[] | null;
@@ -145,7 +150,13 @@ const MONTH_PREVIEW_LIMIT = 3;
 @Component({
   selector: 'app-calendar',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, WalkDifficultyBarComponent, WalkRouteBadgeComponent],
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    WalkDifficultyBarComponent,
+    WalkRouteBadgeComponent,
+    PhotoCreditComponent,
+  ],
   template: `
     <div class="cal-page">
       <header class="cal-toolbar">
@@ -427,6 +438,12 @@ const MONTH_PREVIEW_LIMIT = 3;
             <div class="detail-body">
               @if (walk.promoPhotoUrls?.[0]; as thumb) {
                 <img class="detail-hero" [src]="thumb" [alt]="walk.title" />
+                <app-photo-credit
+                  [author]="walk.promoPhotoAuthor"
+                  [licenseShortName]="walk.promoPhotoLicenseShortName"
+                  [licenseUrl]="walk.promoPhotoLicenseUrl"
+                  [sourceUrl]="walk.promoPhotoSourceUrl"
+                />
               }
 
               <div class="detail-title-row">

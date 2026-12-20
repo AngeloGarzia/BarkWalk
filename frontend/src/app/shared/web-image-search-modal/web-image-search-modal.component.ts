@@ -15,6 +15,10 @@ export interface ImportedPhoto {
   id: number;
   url: string;
   sortOrder: number;
+  author?: string | null;
+  licenseShortName?: string | null;
+  licenseUrl?: string | null;
+  sourceUrl?: string | null;
 }
 
 export interface WebImageHit {

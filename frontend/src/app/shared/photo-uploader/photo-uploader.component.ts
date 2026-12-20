@@ -15,17 +15,22 @@ import {
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
 import { WebImageSearchModalComponent } from '../web-image-search-modal/web-image-search-modal.component';
+import { PhotoCreditComponent } from '../photo-credit/photo-credit.component';
 
 export interface PhotoItem {
   id: number;
   url: string;
   sortOrder: number;
+  author?: string | null;
+  licenseShortName?: string | null;
+  licenseUrl?: string | null;
+  sourceUrl?: string | null;
 }
 
 @Component({
   selector: 'app-photo-uploader',
   standalone: true,
-  imports: [WebImageSearchModalComponent],
+  imports: [WebImageSearchModalComponent, PhotoCreditComponent],
   template: `
     <div class="photos">
       <div class="photos-head">
@@ -58,6 +63,12 @@ export interface PhotoItem {
             @if (reportable) {
               <button type="button" class="report" (click)="report(photo.id)">Signaler cette photo</button>
             }
+            <app-photo-credit
+              [author]="photo.author"
+              [licenseShortName]="photo.licenseShortName"
+              [licenseUrl]="photo.licenseUrl"
+              [sourceUrl]="photo.sourceUrl"
+            />
           </li>
         }
         @if (photos().length < max) {

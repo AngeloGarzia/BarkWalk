@@ -56,7 +56,11 @@ public final class WalkDtos {
             /** Pseudos / noms visibles uniquement pour admin, organisateur ou encadrant assigné ; sinon null. */
             List<String> participantDisplayNames,
             /** Chiens inscrits (avatar + nom) — visibles sur les tuiles pour tous. */
-            List<WalkParticipantDog> participantDogs) {}
+            List<WalkParticipantDog> participantDogs,
+            String promoPhotoAuthor,
+            String promoPhotoLicenseShortName,
+            String promoPhotoLicenseUrl,
+            String promoPhotoSourceUrl) {}
 
     /** Avatar sticker d’un chien participant à une balade (clé 01–20). */
     public record WalkParticipantDog(Long dogId, String name, String avatarKey) {}

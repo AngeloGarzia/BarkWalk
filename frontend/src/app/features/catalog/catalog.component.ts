@@ -31,6 +31,7 @@ import { WalkDifficultyBarComponent } from '../../shared/walk-difficulty-bar/wal
 import { WalkParticipantsComponent } from '../../shared/walk-participants/walk-participants.component';
 import { WalkRouteBadgeComponent } from '../../shared/walk-route-badge/walk-route-badge.component';
 import { WalksMapComponent } from '../../shared/walks-map/walks-map.component';
+import { PhotoCreditComponent } from '../../shared/photo-credit/photo-credit.component';
 
 export interface Walk {
   id: number;
@@ -52,6 +53,10 @@ export interface Walk {
   difficultyLevel?: number;
   organizerDisplayName?: string | null;
   promoPhotoUrls?: string[] | null;
+  promoPhotoAuthor?: string | null;
+  promoPhotoLicenseShortName?: string | null;
+  promoPhotoLicenseUrl?: string | null;
+  promoPhotoSourceUrl?: string | null;
   recycledFromWalkId?: number | null;
   galleryCount?: number;
   priceCents: number;
@@ -101,6 +106,7 @@ interface RosterResponse {
     WalkDifficultyBarComponent,
     WalkRouteBadgeComponent,
     WalkParticipantsComponent,
+    PhotoCreditComponent,
     RouterLink,
     DatePipe,
     DecimalPipe,
@@ -181,6 +187,12 @@ interface RosterResponse {
                 <li class="archived-item">
                   @if (walk.promoPhotoUrls?.[0]; as thumb) {
                     <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
+                    <app-photo-credit
+                      [author]="walk.promoPhotoAuthor"
+                      [licenseShortName]="walk.promoPhotoLicenseShortName"
+                      [licenseUrl]="walk.promoPhotoLicenseUrl"
+                      [sourceUrl]="walk.promoPhotoSourceUrl"
+                    />
                   }
                   <div class="archived-info">
                     <h3>
@@ -268,6 +280,12 @@ interface RosterResponse {
             >
               @if (walk.promoPhotoUrls?.[0]; as thumb) {
                 <img class="walk-thumb" [src]="thumb" [alt]="walk.title" />
+                <app-photo-credit
+                  [author]="walk.promoPhotoAuthor"
+                  [licenseShortName]="walk.promoPhotoLicenseShortName"
+                  [licenseUrl]="walk.promoPhotoLicenseUrl"
+                  [sourceUrl]="walk.promoPhotoSourceUrl"
+                />
               }
               <div class="walk-info">
                 <h3>
@@ -390,6 +408,12 @@ interface RosterResponse {
                                 <li class="archived-item">
                                   @if (walk.promoPhotoUrls?.[0]; as thumb) {
                                     <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
+                                    <app-photo-credit
+                                      [author]="walk.promoPhotoAuthor"
+                                      [licenseShortName]="walk.promoPhotoLicenseShortName"
+                                      [licenseUrl]="walk.promoPhotoLicenseUrl"
+                                      [sourceUrl]="walk.promoPhotoSourceUrl"
+                                    />
                                   }
                                   <div class="archived-info">
                                     <h3>
@@ -468,6 +492,12 @@ interface RosterResponse {
                   <li class="archived-item">
                     @if (walk.promoPhotoUrls?.[0]; as thumb) {
                       <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
+                      <app-photo-credit
+                        [author]="walk.promoPhotoAuthor"
+                        [licenseShortName]="walk.promoPhotoLicenseShortName"
+                        [licenseUrl]="walk.promoPhotoLicenseUrl"
+                        [sourceUrl]="walk.promoPhotoSourceUrl"
+                      />
                     }
                     <div class="archived-info">
                       <h3>

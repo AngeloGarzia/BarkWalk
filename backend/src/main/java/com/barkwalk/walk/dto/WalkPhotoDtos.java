@@ -15,7 +15,11 @@ public final class WalkPhotoDtos {
             String caption,
             Long uploadedBy,
             String uploaderDisplayName,
-            Instant createdAt) {}
+            Instant createdAt,
+            String sourceUrl,
+            String author,
+            String licenseShortName,
+            String licenseUrl) {}
 
     public record WalkHistoryComment(
             Long walkId,

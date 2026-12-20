@@ -58,6 +58,9 @@ public class SecretStartupValidator implements EnvironmentPostProcessor, Ordered
             requireStripeApiKey(stripeApiKey);
             requireWebhookSecret(stripeWebhookSecret);
             rejectWeak("spring.datasource.password / DB_PASSWORD", dbPassword);
+            requirePresent(
+                    "wikimedia.contact-email / WIKIMEDIA_CONTACT_EMAIL",
+                    environment.getProperty("wikimedia.contact-email", ""));
             if (mailEnabled) {
                 boolean brevo = brevoApiKey != null && !brevoApiKey.isBlank();
                 boolean smtp = mailPassword != null && !mailPassword.isBlank();

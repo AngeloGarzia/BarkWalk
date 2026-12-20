@@ -101,4 +101,40 @@ describe('BookingComponent', () => {
     expect(redirect).toHaveBeenCalledWith('https://checkout.stripe.test/pay');
     httpMock.verify();
   });
+
+  it('affiche l’attribution CC BY-SA sous la photo d’accroche.', () => {
+    activatedRouteStub.snapshot.queryParamMap.get = vi.fn().mockReturnValue('3');
+    const fixture = TestBed.createComponent(BookingComponent);
+    const httpMock = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    httpMock.match(() => true).forEach((req) => {
+      if (req.request.url === '/api/walks/3') {
+        req.flush({
+          id: 3,
+          title: 'Parc',
+          walkType: 'STAFF_GUIDED',
+          startsAt: '2026-12-22T10:00:00Z',
+          durationMinutes: 60,
+          capacity: 6,
+          bookedCount: 1,
+          priceCents: 2000,
+          status: 'PUBLISHED',
+          promoPhotoUrls: ['/api/media/parc.jpg'],
+          promoPhotoAuthor: 'Alice',
+          promoPhotoLicenseShortName: 'CC BY-SA 4.0',
+          promoPhotoLicenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+          promoPhotoSourceUrl: 'https://commons.wikimedia.org/wiki/File:Parc.jpg',
+        });
+      } else {
+        req.flush([]);
+      }
+    });
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Photo :');
+    expect(text).toContain('Alice');
+    expect(text).toContain('CC BY-SA 4.0');
+    expect(text).toContain('Wikimedia Commons');
+    activatedRouteStub.snapshot.queryParamMap.get = vi.fn().mockReturnValue(null);
+  });
 });

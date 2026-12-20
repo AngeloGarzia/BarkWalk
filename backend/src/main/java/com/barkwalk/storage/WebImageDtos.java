@@ -17,5 +17,11 @@ public final class WebImageDtos {
             @NotBlank @Size(max = 240) String pageTitle,
             boolean consentConfirmed) {}
 
-    public record DownloadedWebImage(byte[] bytes, String caption) {}
+    public record DownloadedWebImage(
+            byte[] bytes,
+            String caption,
+            String sourceUrl,
+            String author,
+            String licenseShortName,
+            String licenseUrl) {}
 }

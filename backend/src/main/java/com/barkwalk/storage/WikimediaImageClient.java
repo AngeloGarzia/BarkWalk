@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +15,9 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -25,22 +29,43 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class WikimediaImageClient {
     private static final Logger log = LoggerFactory.getLogger(WikimediaImageClient.class);
     private static final String API = "https://commons.wikimedia.org/w/api.php";
-    private static final String USER_AGENT = "BarkWalk/1.0 (https://barkwalk.fr; contact@barkwalk.fr)";
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "upload.wikimedia.org",
             "thumb.wikimedia.org");
-    private static final Set<String> ALLOWED_MIME = Set.of("image/jpeg", "image/png", "image/webp");
+    private static final Set<String> ALLOWED_MIME = Set.of("image/jpeg", "image/png");
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final int IMPORT_THUMB_WIDTH = 1600;
     private static final int SEARCH_THUMB_WIDTH = 480;
+    private static final int MAX_REDIRECTS = 3;
 
     private final RestClient restClient;
 
-    public WikimediaImageClient(RestClient.Builder restClientBuilder) {
-        this.restClient = restClientBuilder
-                .defaultHeader("User-Agent", USER_AGENT)
-                .defaultHeader("Api-User-Agent", USER_AGENT)
+    public WikimediaImageClient(
+            RestClient.Builder restClientBuilder,
+            @Value("${barkwalk.app.public-url}") String publicUrl,
+            @Value("${wikimedia.contact-email:}") String contactEmail) {
+        this(noRedirectClient(restClientBuilder, userAgent(publicUrl, contactEmail)));
+    }
+
+    WikimediaImageClient(RestClient restClient) {
+        this.restClient = restClient;
+    }
+
+    static RestClient noRedirectClient(RestClient.Builder builder, String userAgent) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(8))
                 .build();
+        return builder.requestFactory(new JdkClientHttpRequestFactory(httpClient))
+                .defaultHeader("User-Agent", userAgent)
+                .defaultHeader("Api-User-Agent", userAgent)
+                .build();
+    }
+
+    static String userAgent(String publicUrl, String contactEmail) {
+        String domain = publicUrl == null || publicUrl.isBlank() ? "https://localhost" : publicUrl.trim();
+        String contact = contactEmail == null || contactEmail.isBlank() ? "unspecified" : contactEmail.trim();
+        return "BarkWalk/1.0 (" + domain + "; " + contact + ")";
     }
 
     public List<WebImageHit> search(String query, int limit) {
@@ -68,11 +93,21 @@ public class WikimediaImageClient {
         WikiPage page = body.query().pages().getFirst();
         WikiImageInfo info = firstInfo(page);
         if (info == null || !isAllowedMime(info.mime())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : JPEG, PNG, WebP");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
         }
+        requireFreeLicense(info);
         String downloadUrl = pickDownloadUrl(info);
         byte[] bytes = downloadBytes(downloadUrl);
-        return new DownloadedWebImage(bytes, captionOf(page.title(), info));
+        if (looksLikeWebp(bytes)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
+        }
+        return new DownloadedWebImage(
+                bytes,
+                captionOf(page.title(), info),
+                sourceUrl(page.title(), info),
+                stripHtml(metaValue(info, "Artist")),
+                licenseShortName(info),
+                licenseUrl(info));
     }
 
     static URI requireAllowedImageUrl(String raw) {
@@ -108,19 +143,51 @@ public class WikimediaImageClient {
         return title;
     }
 
+    static boolean isFreeLicense(String shortName) {
+        if (shortName == null || shortName.isBlank()) {
+            return false;
+        }
+        String normalized = shortName.toUpperCase(Locale.ROOT)
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (normalized.contains("FAIR USE")
+                || normalized.contains("NC")
+                || normalized.contains("ND")
+                || normalized.contains("ALL RIGHTS")) {
+            return false;
+        }
+        if (normalized.equals("CC0")
+                || normalized.startsWith("CC0 ")
+                || normalized.equals("CC ZERO")
+                || normalized.contains("PUBLIC DOMAIN")
+                || normalized.contains("DOMAINE PUBLIC")
+                || normalized.equals("PD")
+                || normalized.startsWith("PD ")) {
+            return true;
+        }
+        if (normalized.startsWith("CC BY SA") || normalized.equals("CC BY SA")) {
+            return true;
+        }
+        return normalized.equals("CC BY") || normalized.startsWith("CC BY ");
+    }
+
     private WikiApiResponse getJson(URI uri) {
-        for (int attempt = 1; attempt <= 3; attempt++) {
+        for (int attempt = 1; attempt <= 2; attempt++) {
             WikiApiResponse body;
             try {
                 body = restClient.get().uri(uri).retrieve().body(WikiApiResponse.class);
             } catch (RestClientException ex) {
                 log.warn("Wikimedia API unavailable: {}", sanitizeLog(ex.getMessage()));
+                if (attempt < 2) {
+                    continue;
+                }
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Recherche d'images indisponible");
             }
             if (body != null && body.error() != null) {
                 log.warn("Wikimedia API error: {}", sanitizeLog(body.error().info()));
-                if (isBusy(body.error()) && attempt < 3) {
-                    sleepQuietly(400L * attempt);
+                if (attempt < 2) {
                     continue;
                 }
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Recherche d'images indisponible");
@@ -130,24 +197,20 @@ public class WikimediaImageClient {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Recherche d'images indisponible");
     }
 
-    private static boolean isBusy(WikiError error) {
-        return error != null
-                && error.code() != null
-                && error.code().toLowerCase(Locale.ROOT).contains("too-busy");
-    }
-
-    private static void sleepQuietly(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     private byte[] downloadBytes(String rawUrl) {
-        URI uri = requireAllowedImageUrl(rawUrl);
+        return downloadBytes(requireAllowedImageUrl(rawUrl), 0);
+    }
+
+    private byte[] downloadBytes(URI current, int hop) {
+        if (hop > MAX_REDIRECTS) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
+        }
         try {
-            byte[] bytes = restClient.get().uri(uri).exchange((request, response) -> {
+            byte[] bytes = restClient.get().uri(current).exchange((request, response) -> {
+                int status = response.getStatusCode().value();
+                if (status >= 300 && status < 400) {
+                    throw new RedirectSignal(response.getHeaders().getFirst("Location"));
+                }
                 if (!response.getStatusCode().is2xxSuccessful()) {
                     throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
                 }
@@ -168,12 +231,29 @@ public class WikimediaImageClient {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
             }
             return bytes;
+        } catch (RedirectSignal redirect) {
+            URI next = resolveRedirect(current, redirect.location);
+            requireAllowedImageUrl(next.toString());
+            return downloadBytes(next, hop + 1);
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (RestClientException ex) {
+            if (ex.getCause() instanceof RedirectSignal redirect) {
+                URI next = resolveRedirect(current, redirect.location);
+                requireAllowedImageUrl(next.toString());
+                return downloadBytes(next, hop + 1);
+            }
             log.warn("Wikimedia download failed: {}", sanitizeLog(ex.getMessage()));
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
         }
+    }
+
+    static URI resolveRedirect(URI from, String location) {
+        if (location == null || location.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Source d'image non autorisée");
+        }
+        URI resolved = from.resolve(location.trim());
+        return resolved;
     }
 
     private WikiApiResponse searchByTitleList(String query, int limit) {
@@ -219,7 +299,7 @@ public class WikimediaImageClient {
                 .queryParam("gsrnamespace", "6")
                 .queryParam("gsrlimit", limit)
                 .queryParam("prop", "imageinfo")
-                .queryParam("iiprop", "url|mime|size|extmetadata")
+                .queryParam("iiprop", "url|mime|size|extmetadata|descriptionurl")
                 .queryParam("iiurlwidth", SEARCH_THUMB_WIDTH)
                 .build()
                 .encode()
@@ -247,7 +327,7 @@ public class WikimediaImageClient {
                 .queryParam("formatversion", "2")
                 .queryParam("titles", title)
                 .queryParam("prop", "imageinfo")
-                .queryParam("iiprop", "url|mime|size|extmetadata")
+                .queryParam("iiprop", "url|mime|size|extmetadata|descriptionurl")
                 .queryParam("iiurlwidth", width)
                 .build()
                 .encode()
@@ -256,10 +336,10 @@ public class WikimediaImageClient {
 
     private static WebImageHit toHit(WikiPage page) {
         WikiImageInfo info = firstInfo(page);
-        if (info == null || !isAllowedMime(info.mime())) {
+        if (info == null || !isAllowedMime(info.mime()) || !isFreeLicense(licenseShortName(info))) {
             return null;
         }
-        String thumb = info.thumburl() != null && !info.thumburl().isBlank() ? info.thumburl() : info.url();
+        String thumb = jpegThumbUrl(info);
         if (thumb == null || thumb.isBlank()) {
             return null;
         }
@@ -274,7 +354,7 @@ public class WikimediaImageClient {
                 title,
                 display,
                 thumb,
-                metaValue(info, "LicenseShortName"),
+                licenseShortName(info),
                 stripHtml(metaValue(info, "Artist")));
     }
 
@@ -290,32 +370,90 @@ public class WikimediaImageClient {
         if (size > 0 && size <= MAX_IMAGE_BYTES && info.url() != null && !info.url().isBlank()) {
             return info.url();
         }
-        if (info.thumburl() != null && !info.thumburl().isBlank()) {
-            return info.thumburl();
+        String thumb = jpegThumbUrl(info);
+        if (thumb != null && !thumb.isBlank()) {
+            return thumb;
         }
-        if (info.url() != null && !info.url().isBlank()) {
+        if (info.url() != null && !info.url().isBlank() && isAllowedMime(info.mime())) {
             return info.url();
         }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL image manquante");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
+    }
+
+    static String jpegThumbUrl(WikiImageInfo info) {
+        String thumb = info.thumburl();
+        if (thumb != null && thumb.toLowerCase(Locale.ROOT).contains(".webp")) {
+            if (info.url() != null && isAllowedMime(info.mime())) {
+                return info.url();
+            }
+            String rewritten = thumb.replaceAll("(?i)\\.webp(\\?.*)?$", ".jpg$1");
+            if (!rewritten.equals(thumb)) {
+                return rewritten;
+            }
+            return null;
+        }
+        if (thumb != null && !thumb.isBlank()) {
+            return thumb;
+        }
+        return info.url();
     }
 
     private static boolean isAllowedMime(String mime) {
         return mime != null && ALLOWED_MIME.contains(mime.toLowerCase(Locale.ROOT));
     }
 
-    private static String captionOf(String pageTitle, WikiImageInfo info) {
+    private static void requireFreeLicense(WikiImageInfo info) {
+        if (!isFreeLicense(licenseShortName(info))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Licence non libre");
+        }
+    }
+
+    private static String licenseShortName(WikiImageInfo info) {
+        String shortName = metaValue(info, "LicenseShortName");
+        if (shortName != null && !shortName.isBlank()) {
+            return stripHtml(shortName);
+        }
+        return stripHtml(metaValue(info, "License"));
+    }
+
+    private static String licenseUrl(WikiImageInfo info) {
+        String url = metaValue(info, "LicenseUrl");
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        String trimmed = url.trim();
+        return trimmed.startsWith("https://") ? trimmed : null;
+    }
+
+    private static String sourceUrl(String pageTitle, WikiImageInfo info) {
+        if (info.descriptionurl() != null && info.descriptionurl().startsWith("https://commons.wikimedia.org/")) {
+            return info.descriptionurl();
+        }
+        String title = pageTitle == null ? "" : pageTitle.trim().replace(' ', '_');
+        return "https://commons.wikimedia.org/wiki/" + title;
+    }
+
+    static String captionOf(String pageTitle, WikiImageInfo info) {
         String title = pageTitle == null ? "" : pageTitle;
         if (title.regionMatches(true, 0, "File:", 0, 5)) {
             title = title.substring(5);
         }
-        String license = metaValue(info, "LicenseShortName");
+        String license = licenseShortName(info);
+        String licenseLink = licenseUrl(info);
         String artist = stripHtml(metaValue(info, "Artist"));
+        String source = sourceUrl(pageTitle, info);
         StringBuilder caption = new StringBuilder(title);
+        if (artist != null && !artist.isBlank()) {
+            caption.append(" · ").append(artist);
+        }
         if (license != null && !license.isBlank()) {
             caption.append(" · ").append(license);
         }
-        if (artist != null && !artist.isBlank()) {
-            caption.append(" · ").append(artist);
+        if (licenseLink != null) {
+            caption.append(" · ").append(licenseLink);
+        }
+        if (source != null) {
+            caption.append(" · ").append(source);
         }
         caption.append(" · Wikimedia Commons");
         String value = caption.toString().replaceAll("\\s+", " ").trim();
@@ -346,11 +484,33 @@ public class WikimediaImageClient {
                 .trim();
     }
 
+    private static boolean looksLikeWebp(byte[] bytes) {
+        return bytes != null
+                && bytes.length >= 12
+                && bytes[0] == 'R'
+                && bytes[1] == 'I'
+                && bytes[2] == 'F'
+                && bytes[3] == 'F'
+                && bytes[8] == 'W'
+                && bytes[9] == 'E'
+                && bytes[10] == 'B'
+                && bytes[11] == 'P';
+    }
+
     private static String sanitizeLog(String value) {
         if (value == null) {
             return "";
         }
         return value.replace('\r', '_').replace('\n', '_');
+    }
+
+    private static final class RedirectSignal extends RuntimeException {
+        private final String location;
+
+        private RedirectSignal(String location) {
+            super("redirect");
+            this.location = location;
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -374,6 +534,7 @@ public class WikimediaImageClient {
             String thumburl,
             String mime,
             Long size,
+            String descriptionurl,
             Map<String, WikiMeta> extmetadata) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)

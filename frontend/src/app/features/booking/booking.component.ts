@@ -16,6 +16,7 @@ import {
 import { WalkDifficultyBarComponent } from '../../shared/walk-difficulty-bar/walk-difficulty-bar.component';
 import { WalkParticipantsComponent } from '../../shared/walk-participants/walk-participants.component';
 import { WalkRouteBadgeComponent } from '../../shared/walk-route-badge/walk-route-badge.component';
+import { PhotoCreditComponent } from '../../shared/photo-credit/photo-credit.component';
 import {
   PhotoItem,
   PhotoUploaderComponent,
@@ -35,6 +36,10 @@ interface WalkDetail {
   difficultyLevel?: number;
   organizerDisplayName?: string | null;
   promoPhotoUrls?: string[] | null;
+  promoPhotoAuthor?: string | null;
+  promoPhotoLicenseShortName?: string | null;
+  promoPhotoLicenseUrl?: string | null;
+  promoPhotoSourceUrl?: string | null;
   recycledFromWalkId?: number | null;
   galleryCount?: number;
   capacity: number;
@@ -126,6 +131,7 @@ interface WalkHistoryPayload {
     WalkRouteBadgeComponent,
     WalkParticipantsComponent,
     PhotoUploaderComponent,
+    PhotoCreditComponent,
   ],
   template: `
     <div class="booking-page">
@@ -156,6 +162,12 @@ interface WalkHistoryPayload {
             <div class="walk-summary">
               @if (walk.promoPhotoUrls?.[0]; as thumb) {
                 <img class="promo-hero" [src]="thumb" [alt]="walk.title" />
+                <app-photo-credit
+                  [author]="walk.promoPhotoAuthor"
+                  [licenseShortName]="walk.promoPhotoLicenseShortName"
+                  [licenseUrl]="walk.promoPhotoLicenseUrl"
+                  [sourceUrl]="walk.promoPhotoSourceUrl"
+                />
               }
               <h2>
                 {{ walk.title }}

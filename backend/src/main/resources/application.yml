@@ -68,6 +68,9 @@ stripe:
   checkout:
     expires-minutes: ${STRIPE_CHECKOUT_EXPIRES_MINUTES:30}
 
+wikimedia:
+  contact-email: ${WIKIMEDIA_CONTACT_EMAIL:}
+
 barkwalk:
   cors:
     allowed-origins: http://localhost:4200

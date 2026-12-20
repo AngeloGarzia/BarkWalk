@@ -38,6 +38,18 @@ public class WalkPhoto {
     @Column(length = 240)
     private String caption;
 
+    @Column(name = "source_url")
+    private String sourceUrl;
+
+    @Column(length = 240)
+    private String author;
+
+    @Column(name = "license_short_name", length = 80)
+    private String licenseShortName;
+
+    @Column(name = "license_url")
+    private String licenseUrl;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -105,6 +117,38 @@ public class WalkPhoto {
 
     public void setCaption(String caption) {
         this.caption = caption;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public void setSourceUrl(String sourceUrl) {
+        this.sourceUrl = sourceUrl;
+    }
+
+    public String getAuthor() {
+        return author;
+    }
+
+    public void setAuthor(String author) {
+        this.author = author;
+    }
+
+    public String getLicenseShortName() {
+        return licenseShortName;
+    }
+
+    public void setLicenseShortName(String licenseShortName) {
+        this.licenseShortName = licenseShortName;
+    }
+
+    public String getLicenseUrl() {
+        return licenseUrl;
+    }
+
+    public void setLicenseUrl(String licenseUrl) {
+        this.licenseUrl = licenseUrl;
     }
 
     public Instant getCreatedAt() {

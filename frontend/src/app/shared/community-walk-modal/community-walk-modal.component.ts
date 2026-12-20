@@ -774,14 +774,29 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
 
   private loadPromoPhotos(walkId: number): void {
     this.http
-      .get<Array<{ id: number; url: string; sortOrder: number }>>(
-        `/api/walks/${walkId}/photos`,
-        { params: { kind: 'PROMO' } },
-      )
+      .get<
+        Array<{
+          id: number;
+          url: string;
+          sortOrder: number;
+          author?: string | null;
+          licenseShortName?: string | null;
+          licenseUrl?: string | null;
+          sourceUrl?: string | null;
+        }>
+      >(`/api/walks/${walkId}/photos`, { params: { kind: 'PROMO' } })
       .subscribe({
         next: (photos) =>
           this.promoPhotos.set(
-            photos.map((p) => ({ id: p.id, url: p.url, sortOrder: p.sortOrder })),
+            photos.map((p) => ({
+              id: p.id,
+              url: p.url,
+              sortOrder: p.sortOrder,
+              author: p.author,
+              licenseShortName: p.licenseShortName,
+              licenseUrl: p.licenseUrl,
+              sourceUrl: p.sourceUrl,
+            })),
           ),
         error: () => this.promoPhotos.set([]),
       });

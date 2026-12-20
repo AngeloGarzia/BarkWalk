@@ -104,6 +104,9 @@ class WalkServiceTest {
         org.mockito.Mockito.lenient()
                 .when(walkPhotoService.galleryCount(org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(0L);
+        org.mockito.Mockito.lenient()
+                .when(walkPhotoService.firstPromo(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(null);
     }
 
     @AfterEach
@@ -185,7 +188,8 @@ class WalkServiceTest {
         when(walkRepository.findById(40L)).thenReturn(Optional.of(parent));
         when(walkPhotoService.listForWalks(List.of(40L)))
                 .thenReturn(List.of(new WalkPhotoResponse(
-                        1L, 40L, "PROMO", "/p", (short) 0, null, 5L, "Org", Instant.now())));
+                        1L, 40L, "PROMO", "/p", (short) 0, null, 5L, "Org", Instant.now(),
+                        null, null, null, null)));
         when(walkRatingRepository.findByWalkIdInOrderByCreatedAtDesc(List.of(40L))).thenReturn(List.of(rating));
         when(privacyService.displayName(8L)).thenReturn("Alice");
 

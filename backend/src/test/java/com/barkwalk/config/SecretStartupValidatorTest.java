@@ -127,7 +127,17 @@ class SecretStartupValidatorTest {
         environment.setProperty("spring.mail.password", "");
         environment.setProperty("barkwalk.mail.enabled", "true");
         environment.setProperty("barkwalk.demo.seed-users", "false");
+        environment.setProperty("wikimedia.contact-email", "ops@example.com");
         return environment;
+    }
+
+    @Test
+    void prod_rejectsEmptyWikimediaContact() {
+        MockEnvironment environment = prodEnvironment();
+        environment.setProperty("wikimedia.contact-email", "");
+        assertThatThrownBy(() -> validator.postProcessEnvironment(environment, application))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("WIKIMEDIA_CONTACT_EMAIL");
     }
 
     private static MockEnvironment strongEnvironmentWithoutProfile() {

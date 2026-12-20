@@ -28,6 +28,7 @@ import { bookingStatusLabel, walkTypeLabel } from '../../shared/labels';
 import { basemapStyle } from '../../shared/map/basemap-style';
 import { WalkDifficultyBarComponent } from '../../shared/walk-difficulty-bar/walk-difficulty-bar.component';
 import { WalkParticipantsComponent } from '../../shared/walk-participants/walk-participants.component';
+import { PhotoCreditComponent } from '../../shared/photo-credit/photo-credit.component';
 import { WalkRouteBadgeComponent } from '../../shared/walk-route-badge/walk-route-badge.component';
 import { BrandLogoComponent } from '../../shared/brand-logo/brand-logo.component';
 
@@ -48,6 +49,10 @@ export interface WalkPin {
   difficultyLevel?: number;
   organizerDisplayName?: string | null;
   promoPhotoUrls?: string[] | null;
+  promoPhotoAuthor?: string | null;
+  promoPhotoLicenseShortName?: string | null;
+  promoPhotoLicenseUrl?: string | null;
+  promoPhotoSourceUrl?: string | null;
   recycledFromWalkId?: number | null;
   galleryCount?: number;
   priceCents: number;
@@ -102,6 +107,7 @@ interface HomeBooking {
     WalkRouteBadgeComponent,
     WalkParticipantsComponent,
     BrandLogoComponent,
+    PhotoCreditComponent,
   ],
   template: `
     <div class="home">
@@ -243,6 +249,12 @@ interface HomeBooking {
                   </div>
                   @if (walk.promoPhotoUrls?.[0]; as thumb) {
                     <img class="walk-thumb" [src]="thumb" [alt]="walk.title" />
+                    <app-photo-credit
+                      [author]="walk.promoPhotoAuthor"
+                      [licenseShortName]="walk.promoPhotoLicenseShortName"
+                      [licenseUrl]="walk.promoPhotoLicenseUrl"
+                      [sourceUrl]="walk.promoPhotoSourceUrl"
+                    />
                   }
                   <h3>
                     {{ walk.title }}

@@ -17,6 +17,7 @@ import com.barkwalk.city.domain.City;
 import com.barkwalk.city.repository.CityRepository;
 import com.barkwalk.walk.domain.MeetingPoint;
 import com.barkwalk.walk.domain.Walk;
+import com.barkwalk.walk.domain.WalkPhoto;
 import com.barkwalk.walk.repository.MeetingPointRepository;
 import com.barkwalk.walk.repository.WalkRepository;
 import com.barkwalk.messaging.service.MessagingService;
@@ -875,7 +876,35 @@ public class WalkService {
                 walk.getRouteGeojson(),
                 walk.isCommunityDisclaimerRequired(),
                 participantDisplayNamesIfAllowed(walk),
-                participantDogs(walk));
+                participantDogs(walk),
+                coverAuthor(walk),
+                coverLicense(walk),
+                coverLicenseUrl(walk),
+                coverSourceUrl(walk));
+    }
+
+    private WalkPhoto coverPhoto(Walk walk) {
+        return walk.getId() == null ? null : walkPhotoService.firstPromo(walk.getId());
+    }
+
+    private String coverAuthor(Walk walk) {
+        var photo = coverPhoto(walk);
+        return photo == null ? null : photo.getAuthor();
+    }
+
+    private String coverLicense(Walk walk) {
+        var photo = coverPhoto(walk);
+        return photo == null ? null : photo.getLicenseShortName();
+    }
+
+    private String coverLicenseUrl(Walk walk) {
+        var photo = coverPhoto(walk);
+        return photo == null ? null : photo.getLicenseUrl();
+    }
+
+    private String coverSourceUrl(Walk walk) {
+        var photo = coverPhoto(walk);
+        return photo == null ? null : photo.getSourceUrl();
     }
 
     private String organizerDisplayName(Walk walk) {

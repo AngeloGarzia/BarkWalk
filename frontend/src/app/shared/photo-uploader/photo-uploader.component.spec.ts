@@ -105,6 +105,28 @@ describe('PhotoUploaderComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Formats acceptés : JPEG, PNG');
   });
 
+  it('Affiche l’attribution CC BY-SA sous la photo importée.', () => {
+    const fixture = TestBed.createComponent(PhotoUploaderComponent);
+    fixture.componentInstance.uploadUrl = '/api/walks/1/photos?kind=PROMO';
+    fixture.componentInstance.initialPhotos = [
+      {
+        id: 3,
+        url: 'https://example.com/parc.jpg',
+        sortOrder: 0,
+        author: 'Alice',
+        licenseShortName: 'CC BY-SA 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+        sourceUrl: 'https://commons.wikimedia.org/wiki/File:Parc.jpg',
+      },
+    ];
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Photo :');
+    expect(text).toContain('Alice');
+    expect(text).toContain('CC BY-SA 4.0');
+    expect(text).toContain('Wikimedia Commons');
+  });
+
   it('Charge les photos initiales via le setter initialPhotos.', () => {
     const fixture = TestBed.createComponent(PhotoUploaderComponent);
     fixture.componentInstance.uploadUrl = '/api/test/photos';

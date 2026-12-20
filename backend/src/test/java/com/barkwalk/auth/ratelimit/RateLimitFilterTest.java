@@ -80,6 +80,39 @@ class RateLimitFilterTest {
         assertThat(otherUser.getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void webImages_limitIsTwentyPerMinutePerUser() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter();
+        SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);
+        for (int i = 0; i < 20; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(getRequest("/api/web-images"), response, okChain());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        filter.doFilter(getRequest("/api/web-images"), blocked, okChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+
+        SecurityTestSupport.authenticate(2L, "b@example.com", Role.USER);
+        MockHttpServletResponse otherUser = new MockHttpServletResponse();
+        filter.doFilter(getRequest("/api/web-images"), otherUser, okChain());
+        assertThat(otherUser.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void webImageImport_limitIsTenPerHourPerUser() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter();
+        SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);
+        for (int i = 0; i < 10; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(checkoutRequest("/api/walks/4/photos/from-web"), response, okChain());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        filter.doFilter(checkoutRequest("/api/walks/4/photos/from-web"), blocked, okChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+    }
+
     private static MockHttpServletRequest loginRequest(String remoteAddr, String spoofedForwardedFor) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
         request.setRemoteAddr(remoteAddr);
@@ -95,6 +128,12 @@ class RateLimitFilterTest {
 
     private static MockHttpServletRequest checkoutRequest(String path) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setRemoteAddr("203.0.113.10");
+        return request;
+    }
+
+    private static MockHttpServletRequest getRequest(String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
         request.setRemoteAddr("203.0.113.10");
         return request;
     }

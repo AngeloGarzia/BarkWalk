@@ -128,7 +128,12 @@ class WalkPhotoServiceTest {
         when(walkPhotoRepository.countByWalkIdAndKind(1L, "PROMO")).thenReturn(0L);
         when(wikimediaImageClient.downloadForImport("File:Parc.jpg"))
                 .thenReturn(new DownloadedWebImage(
-                        new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}, "Parc · Wikimedia Commons"));
+                        new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF},
+                        "Parc · Wikimedia Commons",
+                        "https://commons.wikimedia.org/wiki/File:Parc.jpg",
+                        "Alice",
+                        "CC BY-SA 4.0",
+                        "https://creativecommons.org/licenses/by-sa/4.0/"));
         when(storageService.storeImageBytes(anyString(), any()))
                 .thenReturn(new StoredImage("walks/1/promo/web.jpg", "image/jpeg"));
         when(storageService.publicMediaUrl("walks/1/promo/web.jpg")).thenReturn("/api/media/walks/1/promo/web.jpg");
@@ -142,6 +147,10 @@ class WalkPhotoServiceTest {
         WalkPhotoResponse response = walkPhotoService.importFromWeb(1L, "PROMO", "File:Parc.jpg", true);
         assertThat(response.id()).isEqualTo(42L);
         assertThat(response.caption()).contains("Wikimedia");
+        assertThat(response.author()).isEqualTo("Alice");
+        assertThat(response.licenseShortName()).isEqualTo("CC BY-SA 4.0");
+        assertThat(response.licenseUrl()).contains("creativecommons.org");
+        assertThat(response.sourceUrl()).contains("commons.wikimedia.org");
     }
 
     // Refuse l'import web pour la galerie.
