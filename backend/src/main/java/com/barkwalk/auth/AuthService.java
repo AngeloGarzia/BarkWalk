@@ -111,7 +111,6 @@ public class AuthService {
     public TokenResponse login(LoginRequest request, String clientIp) {
         String email = request.email().trim().toLowerCase();
         String ip = clientIp == null || clientIp.isBlank() ? "unknown" : clientIp;
-        loginLockoutService.applyProgressiveDelay(email);
         if (loginLockoutService.isPairLocked(email, ip)) {
             throw invalidCredentials();
         }

@@ -2,6 +2,7 @@ package com.barkwalk.auth;
 
 import com.barkwalk.common.AuditLog;
 import com.barkwalk.common.AuditLogRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -12,25 +13,29 @@ import org.springframework.stereotype.Service;
 @Service
 public class LoginLockoutService {
     static final int PAIR_MAX_FAILURES = 5;
-    static final long PAIR_LOCK_SECONDS = 15 * 60;
+    static final long FIRST_LOCK_SECONDS = 15 * 60;
+    static final long SECOND_LOCK_SECONDS = 30 * 60;
+    static final long MAX_LOCK_SECONDS = 60 * 60;
     static final int EMAIL_ALERT_FAILURES = 20;
     private static final int MAX_ENTRIES = 10_000;
 
     private final AuditLogRepository auditLogRepository;
+    private final Clock clock;
     private final Map<String, PairState> pairs = lru();
     private final Map<String, EmailState> emails = lru();
 
-    public LoginLockoutService(AuditLogRepository auditLogRepository) {
+    public LoginLockoutService(AuditLogRepository auditLogRepository, Clock clock) {
         this.auditLogRepository = auditLogRepository;
+        this.clock = clock;
     }
 
     public boolean isPairLocked(String email, String ip) {
         PairState state = pairs.get(pairKey(email, ip));
-        return state != null && state.lockedUntil != null && state.lockedUntil.isAfter(Instant.now());
+        return state != null && state.lockedUntil != null && state.lockedUntil.isAfter(clock.instant());
     }
 
     public synchronized void recordFailure(String email, String ip, Long userId) {
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         String key = pairKey(email, ip);
         PairState pair = pairs.computeIfAbsent(key, k -> new PairState());
         if (pair.lockedUntil != null && pair.lockedUntil.isAfter(now)) {
@@ -38,7 +43,8 @@ public class LoginLockoutService {
         }
         pair.failures++;
         if (pair.failures >= PAIR_MAX_FAILURES) {
-            pair.lockedUntil = now.plusSeconds(PAIR_LOCK_SECONDS);
+            pair.lockCount++;
+            pair.lockedUntil = now.plusSeconds(lockSeconds(pair.lockCount));
             pair.failures = 0;
         }
 
@@ -67,24 +73,14 @@ public class LoginLockoutService {
         pairs.entrySet().removeIf(e -> e.getKey().startsWith(normalized + "|"));
     }
 
-    public long progressiveDelayMs(String email) {
-        EmailState state = emails.get(normalize(email));
-        if (state == null || state.failures < EMAIL_ALERT_FAILURES) {
-            return 0L;
+    static long lockSeconds(int lockCount) {
+        if (lockCount <= 1) {
+            return FIRST_LOCK_SECONDS;
         }
-        return Math.min(2000L, 100L * (state.failures - EMAIL_ALERT_FAILURES + 1));
-    }
-
-    public void applyProgressiveDelay(String email) {
-        long delay = progressiveDelayMs(email);
-        if (delay <= 0) {
-            return;
+        if (lockCount == 2) {
+            return SECOND_LOCK_SECONDS;
         }
-        try {
-            Thread.sleep(delay);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
+        return MAX_LOCK_SECONDS;
     }
 
     private static String pairKey(String email, String ip) {
@@ -106,6 +102,7 @@ public class LoginLockoutService {
 
     private static final class PairState {
         private int failures;
+        private int lockCount;
         private Instant lockedUntil;
     }
 
