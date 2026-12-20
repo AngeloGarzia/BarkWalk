@@ -195,6 +195,16 @@ public class BookingService {
                 .stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public BookingResponse mineOne(Long id) {
+        Booking booking = bookingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!booking.getUserId().equals(SecurityUtils.currentUserId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return toResponse(booking);
+    }
+
     @Transactional
     public BookingResponse cancel(Long id) {
         Booking booking = bookingRepository.findById(id)

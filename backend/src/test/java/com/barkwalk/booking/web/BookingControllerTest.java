@@ -22,6 +22,8 @@ class BookingControllerTest {
 
     @Mock
     private BookingService bookingService;
+    @Mock
+    private com.barkwalk.payment.service.CheckoutService checkoutService;
 
     @InjectMocks
     private BookingController bookingController;

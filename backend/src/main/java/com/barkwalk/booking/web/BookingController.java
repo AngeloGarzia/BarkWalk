@@ -3,6 +3,8 @@ package com.barkwalk.booking.web;
 import com.barkwalk.booking.dto.BookingDtos.BookingRequest;
 import com.barkwalk.booking.dto.BookingDtos.BookingResponse;
 import com.barkwalk.booking.service.BookingService;
+import com.barkwalk.payment.dto.CheckoutDtos.CheckoutUrlResponse;
+import com.barkwalk.payment.service.CheckoutService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -14,9 +16,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/bookings")
 public class BookingController {
     private final BookingService bookingService;
+    private final CheckoutService checkoutService;
 
-    public BookingController(BookingService bookingService) {
+    public BookingController(BookingService bookingService, CheckoutService checkoutService) {
         this.bookingService = bookingService;
+        this.checkoutService = checkoutService;
     }
 
     public record CreateBody(@NotNull Long walkId, @NotNull Long dogId, boolean communityAck, boolean trial) {}
@@ -24,6 +28,16 @@ public class BookingController {
     @GetMapping
     public List<BookingResponse> mine() {
         return bookingService.mine();
+    }
+
+    @GetMapping("/{id}")
+    public BookingResponse mineOne(@PathVariable Long id) {
+        return bookingService.mineOne(id);
+    }
+
+    @PostMapping("/{id}/checkout")
+    public CheckoutUrlResponse checkout(@PathVariable Long id) {
+        return checkoutService.startBookingCheckout(id);
     }
 
     @PostMapping

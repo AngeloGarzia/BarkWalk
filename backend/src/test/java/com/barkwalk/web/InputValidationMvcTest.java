@@ -7,6 +7,7 @@ import com.barkwalk.attendance.service.AttendanceService;
 import com.barkwalk.attendance.web.AttendanceController;
 import com.barkwalk.booking.service.BookingService;
 import com.barkwalk.booking.web.BookingController;
+import com.barkwalk.payment.service.CheckoutService;
 import com.barkwalk.dog.service.DogService;
 import com.barkwalk.dog.web.DogController;
 import com.barkwalk.moderation.service.ModerationService;
@@ -31,6 +32,7 @@ class InputValidationMvcTest {
 
     @Mock private DogService dogService;
     @Mock private BookingService bookingService;
+    @Mock private CheckoutService checkoutService;
     @Mock private ModerationService moderationService;
     @Mock private ReviewService reviewService;
     @Mock private WalkRatingService walkRatingService;
@@ -49,7 +51,7 @@ class InputValidationMvcTest {
         validator.afterPropertiesSet();
         ApiExceptionHandler advice = new ApiExceptionHandler();
         dogs = mvc(new DogController(dogService), validator, advice);
-        bookings = mvc(new BookingController(bookingService), validator, advice);
+        bookings = mvc(new BookingController(bookingService, checkoutService), validator, advice);
         reports = mvc(new ReportController(moderationService), validator, advice);
         reviews = mvc(new ReviewController(reviewService), validator, advice);
         ratings = mvc(new WalkRatingController(walkRatingService), validator, advice);
