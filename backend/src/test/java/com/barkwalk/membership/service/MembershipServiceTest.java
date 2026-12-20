@@ -36,6 +36,8 @@ class MembershipServiceTest {
     private MembershipRepository membershipRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private com.barkwalk.payment.service.CheckoutService checkoutService;
 
     @InjectMocks
     private MembershipService membershipService;
@@ -116,6 +118,31 @@ class MembershipServiceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    // Réutilise l'adhésion INCOMPLETE et renvoie l'URL Checkout.
+    @Test
+    void startCheckout_reusesIncompleteAndReturnsCheckoutUrl() {
+        SecurityTestSupport.authenticate(3L, "m@example.com", Role.USER);
+        MembershipPlan plan = new MembershipPlan();
+        setId(plan, 1L);
+        when(planRepository.findById(1L)).thenReturn(Optional.of(plan));
+        when(membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(3L, "ACTIVE"))
+                .thenReturn(Optional.empty());
+        Membership incomplete = new Membership();
+        setId(incomplete, 11L);
+        incomplete.setUserId(3L);
+        incomplete.setPlanId(1L);
+        incomplete.setStatus("INCOMPLETE");
+        when(membershipRepository.findFirstByUserIdAndPlanIdAndStatusOrderByCreatedAtDesc(3L, 1L, "INCOMPLETE"))
+                .thenReturn(Optional.of(incomplete));
+        when(checkoutService.startMembershipCheckout(1L))
+                .thenReturn(new com.barkwalk.payment.dto.CheckoutDtos.CheckoutUrlResponse(
+                        "https://checkout.stripe.test/cs_m"));
+
+        assertThat(membershipService.startCheckout(1L).url()).isEqualTo("https://checkout.stripe.test/cs_m");
+        verify(membershipRepository, org.mockito.Mockito.never()).save(any());
+        verify(checkoutService).startMembershipCheckout(1L);
     }
 
     private static void setId(Object entity, long id) {

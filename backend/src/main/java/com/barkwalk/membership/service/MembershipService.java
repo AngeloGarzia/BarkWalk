@@ -8,6 +8,8 @@ import com.barkwalk.membership.dto.MembershipDtos.MembershipResponse;
 import com.barkwalk.membership.dto.MembershipDtos.PlanResponse;
 import com.barkwalk.membership.repository.MembershipPlanRepository;
 import com.barkwalk.membership.repository.MembershipRepository;
+import com.barkwalk.payment.dto.CheckoutDtos.CheckoutUrlResponse;
+import com.barkwalk.payment.service.CheckoutService;
 import com.barkwalk.user.domain.User;
 import com.barkwalk.user.repository.UserRepository;
 import java.time.Instant;
@@ -25,14 +27,17 @@ public class MembershipService {
     private final MembershipPlanRepository planRepository;
     private final MembershipRepository membershipRepository;
     private final UserRepository userRepository;
+    private final CheckoutService checkoutService;
 
     public MembershipService(
             MembershipPlanRepository planRepository,
             MembershipRepository membershipRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            CheckoutService checkoutService) {
         this.planRepository = planRepository;
         this.membershipRepository = membershipRepository;
         this.userRepository = userRepository;
+        this.checkoutService = checkoutService;
     }
 
     @Transactional(readOnly = true)
@@ -57,9 +62,12 @@ public class MembershipService {
         return toMembership(membership);
     }
 
-    /** Démarre une adhésion INCOMPLETE en attendant confirmation paiement serveur. */
+    /**
+     * Démarre une adhésion INCOMPLETE (réutilise celle déjà ouverte pour ce plan)
+     * et crée la session Stripe Checkout. Renvoie l'URL hébergée.
+     */
     @Transactional
-    public MembershipResponse startCheckout(Long planId) {
+    public CheckoutUrlResponse startCheckout(Long planId) {
         Long userId = SecurityUtils.currentUserId();
         MembershipPlan plan = planRepository.findById(planId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found"));
@@ -69,7 +77,7 @@ public class MembershipService {
         if (membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(userId, "ACTIVE").isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Already active member");
         }
-        Membership membership = membershipRepository
+        membershipRepository
                 .findFirstByUserIdAndPlanIdAndStatusOrderByCreatedAtDesc(userId, plan.getId(), "INCOMPLETE")
                 .orElseGet(() -> {
                     Membership created = new Membership();
@@ -78,7 +86,7 @@ public class MembershipService {
                     created.setStatus("INCOMPLETE");
                     return membershipRepository.save(created);
                 });
-        return toMembership(membership);
+        return checkoutService.startMembershipCheckout(planId);
     }
 
     /**

@@ -4,7 +4,6 @@ import com.barkwalk.membership.dto.MembershipDtos.MembershipResponse;
 import com.barkwalk.membership.dto.MembershipDtos.PlanResponse;
 import com.barkwalk.membership.service.MembershipService;
 import com.barkwalk.payment.dto.CheckoutDtos.CheckoutUrlResponse;
-import com.barkwalk.payment.service.CheckoutService;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Optional;
@@ -19,11 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/memberships")
 public class MembershipController {
     private final MembershipService membershipService;
-    private final CheckoutService checkoutService;
 
-    public MembershipController(MembershipService membershipService, CheckoutService checkoutService) {
+    public MembershipController(MembershipService membershipService) {
         this.membershipService = membershipService;
-        this.checkoutService = checkoutService;
     }
 
     public record CheckoutBody(@NotNull Long planId) {}
@@ -45,7 +42,7 @@ public class MembershipController {
 
     @PostMapping("/checkout")
     public CheckoutUrlResponse checkout(@RequestBody CheckoutBody body) {
-        return checkoutService.startMembershipCheckout(body.planId());
+        return membershipService.startCheckout(body.planId());
     }
 
     @PostMapping("/{id}/cancel")

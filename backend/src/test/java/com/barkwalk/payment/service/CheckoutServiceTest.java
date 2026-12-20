@@ -205,6 +205,19 @@ class CheckoutServiceTest {
     }
 
     @Test
+    void startBookingCheckout_rejectsExpiredPaymentWindow() {
+        Booking booking = pendingBooking(42L, 9L, 2000);
+        booking.setPaymentExpiresAt(Instant.now().minusSeconds(5));
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> checkoutService.startBookingCheckout(42L))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(stripeGateway, never()).createCheckoutSession(any());
+    }
+
+    @Test
     void startBookingCheckout_rejectsAlreadyPaid() {
         Booking booking = pendingBooking(42L, 9L, 2000);
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));

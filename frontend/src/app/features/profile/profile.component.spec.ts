@@ -103,4 +103,43 @@ describe('ProfileComponent', () => {
     expect(text).toContain('Télécharger mes données');
     expect(text).toContain('Supprimer mon compte');
   });
+
+  it('le bouton Payer adhésion appelle le checkout et se désactive.', () => {
+    const fixture = TestBed.createComponent(ProfileComponent);
+    const redirect = vi
+      .spyOn(fixture.componentInstance, 'redirectToCheckout')
+      .mockImplementation(() => undefined);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/me/profile').flush({
+      userId: 1,
+      email: 'membre@example.com',
+      firstName: 'Camille',
+      lastName: 'Martin',
+      completedWalksCount: 0,
+      communityOrgStatus: 'NONE',
+      roles: ['USER'],
+      photos: [],
+    });
+    fixture.detectChanges();
+    httpMock.match(() => true).forEach((req) => {
+      if (req.request.url === '/api/memberships/me') {
+        req.flush(null);
+      } else if (req.request.url === '/api/memberships/plans') {
+        req.flush([{ id: 3, name: 'Club', priceCents: 4900 }]);
+      } else {
+        req.flush([]);
+      }
+    });
+    fixture.detectChanges();
+    const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find((el) =>
+      el.textContent?.includes('Payer'),
+    ) as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    button.click();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    button.click();
+    httpMock.expectOne('/api/memberships/checkout').flush({ url: 'https://checkout.stripe.test/member' });
+    expect(redirect).toHaveBeenCalledWith('https://checkout.stripe.test/member');
+  });
 });

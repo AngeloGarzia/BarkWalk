@@ -52,3 +52,37 @@ describe('PaymentSuccessComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Paiement en cours de validation');
   });
 });
+
+describe('PaymentSuccessComponent adhésion', () => {
+  let httpMock: HttpTestingController;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [PaymentSuccessComponent],
+      providers: [
+        provideHttpClient(withXhr()),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: { get: (key: string) => (key === 'membership' ? '11' : null) } } },
+        },
+      ],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    httpMock.verify();
+  });
+
+  it('affiche Paiement reçu quand l’adhésion est active.', () => {
+    const fixture = TestBed.createComponent(PaymentSuccessComponent);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/memberships/11').flush({ id: 11, status: 'ACTIVE', planId: 3 });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Paiement reçu');
+  });
+});
