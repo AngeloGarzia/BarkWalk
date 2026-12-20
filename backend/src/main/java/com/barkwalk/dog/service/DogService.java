@@ -297,6 +297,19 @@ public class DogService {
         dog.setLeashPulling(request.leashPulling());
         dog.setAttentionNotes(request.attentionNotes());
         dog.setDangerCategory(request.dangerCategory());
+        dog.setAvatarKey(normalizeAvatarKey(request.avatarKey()));
+    }
+
+    /** Avatar sticker 01–20 ; défaut 01. */
+    static String normalizeAvatarKey(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "01";
+        }
+        String key = raw.trim();
+        if (key.matches("^(0[1-9]|1[0-9]|20)$")) {
+            return key;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid avatarKey (expected 01–20)");
     }
 
     /**
@@ -349,7 +362,8 @@ public class DogService {
                 dog.getDossierStatus(),
                 dog.getRefusalReason(),
                 dog.getCreatedAt(),
-                photos);
+                photos,
+                dog.getAvatarKey() == null || dog.getAvatarKey().isBlank() ? "01" : dog.getAvatarKey());
     }
 
     private PhotoResponse toPhoto(DogPhoto photo) {

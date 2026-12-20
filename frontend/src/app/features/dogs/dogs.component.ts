@@ -1,9 +1,10 @@
 // Liste, création et édition de chiens — champs sensibles → revalidation admin.
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Dog, DogRequest } from '../../models/dog';
 import { BreedService } from '../../services/breed.service';
+import { DOG_AVATAR_KEYS, dogAvatarLabel, dogAvatarSrc } from '../../shared/dog-avatar';
 import { dossierStatusLabel } from '../../shared/labels';
 import {
   PhotoItem,
@@ -43,22 +44,49 @@ import {
               Nom
               <input formControlName="name" type="text" autocomplete="off" />
             </label>
-            <label>
+            <label class="breed-field">
               Race
-              <input
-                formControlName="breed"
-                type="text"
-                list="breed-options"
-                placeholder="Rechercher une race…"
-                autocomplete="off"
-                (input)="onBreedInput($event)"
-              />
-              <datalist id="breed-options">
-                @for (breed of filteredBreeds(); track breed) {
-                  <option [value]="breed"></option>
+              <div class="breed-combo">
+                <input
+                  formControlName="breed"
+                  type="text"
+                  placeholder="Rechercher une race…"
+                  autocomplete="off"
+                  role="combobox"
+                  [attr.aria-expanded]="breedMenuOpen()"
+                  aria-autocomplete="list"
+                  aria-controls="breed-listbox"
+                  (focus)="openBreedMenu()"
+                  (input)="onBreedInput($event)"
+                  (keydown)="onBreedKeydown($event)"
+                />
+                @if (breedMenuOpen()) {
+                  <ul
+                    id="breed-listbox"
+                    class="breed-dropdown"
+                    role="listbox"
+                    (mousedown)="$event.preventDefault()"
+                  >
+                    @if (breedsLoading()) {
+                      <li class="breed-empty">Chargement…</li>
+                    } @else if (filteredBreeds().length === 0) {
+                      <li class="breed-empty">Aucune race trouvée</li>
+                    } @else {
+                      @for (breed of filteredBreeds(); track breed) {
+                        <li
+                          role="option"
+                          class="breed-option"
+                          [class.active]="breed === form.controls.breed.value"
+                          (click)="selectBreed(breed)"
+                        >
+                          {{ breed }}
+                        </li>
+                      }
+                    }
+                  </ul>
                 }
-              </datalist>
-              @if (breedsLoading()) {
+              </div>
+              @if (breedsLoading() && !breedMenuOpen()) {
                 <span class="field-hint">Chargement des races…</span>
               }
             </label>
@@ -74,9 +102,11 @@ import {
             <label>
               Taille
               <select formControlName="sizeCategory">
+                <option value="TINY">Très petit</option>
                 <option value="SMALL">Petit</option>
                 <option value="MEDIUM">Moyen</option>
                 <option value="LARGE">Grand</option>
+                <option value="GIANT">Très grand</option>
               </select>
             </label>
           </div>
@@ -84,14 +114,17 @@ import {
             <label>
               Énergie
               <select formControlName="energyLevel">
+                <option value="VERY_LOW">Très basse</option>
                 <option value="LOW">Basse</option>
                 <option value="MEDIUM">Moyenne</option>
                 <option value="HIGH">Haute</option>
+                <option value="VERY_HIGH">Très haute</option>
               </select>
             </label>
             <label>
               Sociabilité chiens
               <select formControlName="sociabilityDogs">
+                <option value="EXCELLENT">Excellente</option>
                 <option value="GOOD">Bonne</option>
                 <option value="AVERAGE">Moyenne</option>
                 <option value="FRAGILE">Fragile</option>
@@ -103,6 +136,7 @@ import {
             <label>
               Sociabilité humains
               <select formControlName="sociabilityHumans">
+                <option value="EXCELLENT">Excellente</option>
                 <option value="GOOD">Bonne</option>
                 <option value="AVERAGE">Moyenne</option>
                 <option value="FRAGILE">Fragile</option>
@@ -136,9 +170,29 @@ import {
             <input formControlName="sterilized" type="checkbox" />
             Stérilisé
           </label>
+          <fieldset class="avatar-picker">
+            <legend>Avatar (affiché sur les balades)</legend>
+            <p class="field-hint">Choisissez un sticker parmi 20 — distinct des photos du dossier.</p>
+            <div class="avatar-grid" role="listbox" aria-label="Choix d’avatar">
+              @for (key of avatarKeys; track key) {
+                <button
+                  type="button"
+                  class="avatar-option"
+                  role="option"
+                  [class.selected]="form.controls.avatarKey.value === key"
+                  [attr.aria-selected]="form.controls.avatarKey.value === key"
+                  [attr.title]="avatarLabel(key)"
+                  (click)="form.controls.avatarKey.setValue(key)"
+                >
+                  <img [src]="avatarSrc(key)" [alt]="avatarLabel(key)" />
+                  <span class="avatar-name">{{ avatarLabel(key) }}</span>
+                </button>
+              }
+            </div>
+          </fieldset>
           <p class="field-hint sensitive-hint">
             Sensibles (validation admin) : race, sexe, stérilisation, taille, énergie, sociabilité,
-            danger, n° ID. Libres : nom, poids, notes, photos.
+            danger, n° ID. Libres : nom, poids, notes, photos, avatar.
           </p>
           <div class="form-actions">
             <button type="submit" [disabled]="form.invalid || saving()">
@@ -164,9 +218,7 @@ import {
             @for (dog of dogs(); track dog.id) {
               <li class="dog-card">
                 <div class="dog-top">
-                  @if (dog.photos?.length) {
-                    <img class="thumb" [src]="dog.photos![0].url" [alt]="dog.name" />
-                  }
+                  <img class="thumb avatar-thumb" [src]="avatarSrc(dog.avatarKey)" [alt]="dog.name" />
                   <div class="dog-meta">
                     <strong>{{ dog.name }}</strong>
                     <span>{{ dog.breed }} · {{ sizeLabel(dog.sizeCategory) }}</span>
@@ -189,7 +241,7 @@ import {
                   </div>
                 </div>
                 <app-photo-uploader
-                  [title]="'Photos de ' + dog.name"
+                  [title]="'Photos de ' + dog.name + ' (dossier)'"
                   [uploadUrl]="'/api/dogs/' + dog.id + '/photos'"
                   [initialPhotos]="dog.photos ?? []"
                   (photosChange)="onDogPhotos(dog.id, $event)"
@@ -201,6 +253,7 @@ import {
       </section>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .dogs-page {
@@ -245,6 +298,7 @@ import {
         margin-bottom: 1rem;
         border: 1px solid var(--line);
         box-shadow: var(--shadow-sm);
+        overflow: visible;
       }
       .panel h2 {
         margin: 0 0 0.85rem;
@@ -255,6 +309,49 @@ import {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 0.75rem;
+      }
+      .breed-field {
+        position: relative;
+        z-index: 5;
+      }
+      .breed-combo {
+        position: relative;
+      }
+      .breed-dropdown {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 30;
+        margin: 0;
+        padding: 0.35rem;
+        list-style: none;
+        max-height: 12.5rem;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        box-shadow: var(--shadow-md);
+      }
+      .breed-option {
+        padding: 0.5rem 0.65rem;
+        border-radius: 8px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .breed-option:hover,
+      .breed-option.active {
+        background: var(--forest-soft);
+        color: var(--forest-deep);
+      }
+      .breed-empty {
+        padding: 0.55rem 0.65rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: var(--muted);
       }
       label {
         display: grid;
@@ -342,12 +439,68 @@ import {
         margin-bottom: 0.35rem;
       }
       .thumb {
-        width: 3rem;
-        height: 3rem;
-        border-radius: 12px;
-        object-fit: cover;
+        width: 3.4rem;
+        height: 3.4rem;
+        border-radius: 999px;
+        object-fit: contain;
         flex-shrink: 0;
+        background: transparent;
+        filter: drop-shadow(0 2px 4px rgba(28, 58, 34, 0.16));
+      }
+      .avatar-picker {
+        margin: 0.35rem 0 0.75rem;
+        padding: 0.75rem 0.85rem;
         border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        background: color-mix(in srgb, var(--surface) 92%, var(--bg));
+      }
+      .avatar-picker legend {
+        font-family: var(--font-display);
+        font-weight: 800;
+        color: var(--forest-deep);
+        padding: 0 0.25rem;
+      }
+      .avatar-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.45rem;
+        margin-top: 0.55rem;
+      }
+      .avatar-option {
+        margin: 0;
+        padding: 0.25rem 0.15rem 0.35rem;
+        border: 2px solid transparent;
+        border-radius: 14px;
+        background: #fff;
+        cursor: pointer;
+        box-shadow: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.15rem;
+      }
+      .avatar-option img {
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: contain;
+        display: block;
+      }
+      .avatar-name {
+        font-size: 0.58rem;
+        font-weight: 700;
+        color: var(--muted);
+        line-height: 1.1;
+        text-align: center;
+      }
+      .avatar-option.selected .avatar-name {
+        color: var(--forest-deep);
+      }
+      .avatar-option.selected {
+        border-color: var(--cta);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--cta) 28%, transparent);
+      }
+      .avatar-option:hover {
+        border-color: color-mix(in srgb, var(--forest) 35%, transparent);
       }
       .dog-meta {
         flex: 1;
@@ -427,6 +580,7 @@ export class DogsComponent implements OnInit {
   protected readonly breeds = signal<string[]>([]);
   protected readonly breedsLoading = signal(true);
   protected readonly breedQuery = signal('');
+  protected readonly breedMenuOpen = signal(false);
   protected readonly editingId = signal<number | null>(null);
   protected readonly editingName = signal<string | null>(null);
   /** Formulaire d’ajout / édition — fermé par défaut. */
@@ -437,10 +591,20 @@ export class DogsComponent implements OnInit {
     const q = this.breedQuery().trim().toLowerCase();
     const all = this.breeds();
     if (!q) {
-      return all.slice(0, 80);
+      return all.slice(0, 40);
     }
-    return all.filter((b) => b.toLowerCase().includes(q)).slice(0, 80);
+    return all.filter((b) => b.toLowerCase().includes(q)).slice(0, 40);
   });
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('.breed-field')) {
+      this.breedMenuOpen.set(false);
+    }
+  }
+
+  protected readonly avatarKeys = DOG_AVATAR_KEYS;
 
   protected readonly form = this.fb.nonNullable.group({
     name: ['', Validators.required],
@@ -455,7 +619,16 @@ export class DogsComponent implements OnInit {
     weightKg: [null as number | null],
     identificationNumber: [''],
     attentionNotes: [''],
+    avatarKey: ['01', Validators.required],
   });
+
+  protected avatarSrc(key: string | null | undefined): string {
+    return dogAvatarSrc(key);
+  }
+
+  protected avatarLabel(key: string | null | undefined): string {
+    return dogAvatarLabel(key);
+  }
 
   ngOnInit(): void {
     this.reload();
@@ -468,8 +641,30 @@ export class DogsComponent implements OnInit {
     });
   }
 
+  protected openBreedMenu(): void {
+    this.breedQuery.set(this.form.controls.breed.value || '');
+    this.breedMenuOpen.set(true);
+  }
+
   protected onBreedInput(event: Event): void {
     this.breedQuery.set((event.target as HTMLInputElement).value);
+    this.breedMenuOpen.set(true);
+  }
+
+  protected selectBreed(breed: string): void {
+    this.form.controls.breed.setValue(breed);
+    this.breedQuery.set(breed);
+    this.breedMenuOpen.set(false);
+  }
+
+  protected onBreedKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.breedMenuOpen.set(false);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      this.breedMenuOpen.set(true);
+    }
   }
 
   protected onDogPhotos(dogId: number, photos: PhotoItem[]): void {
@@ -482,12 +677,16 @@ export class DogsComponent implements OnInit {
 
   protected sizeLabel(size: string): string {
     switch (size) {
+      case 'TINY':
+        return 'Très petit';
       case 'SMALL':
         return 'Petit';
       case 'MEDIUM':
         return 'Moyen';
       case 'LARGE':
         return 'Grand';
+      case 'GIANT':
+        return 'Très grand';
       default:
         return size;
     }
@@ -540,6 +739,7 @@ export class DogsComponent implements OnInit {
       weightKg: dog.weightKg ?? null,
       identificationNumber: dog.identificationNumber ?? '',
       attentionNotes: dog.attentionNotes ?? '',
+      avatarKey: dog.avatarKey || '01',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -549,6 +749,7 @@ export class DogsComponent implements OnInit {
     this.editingName.set(null);
     this.editingSnapshot = null;
     this.formOpen.set(false);
+    this.breedMenuOpen.set(false);
     this.resetForm();
   }
 
@@ -625,6 +826,7 @@ export class DogsComponent implements OnInit {
       weightKg: v.weightKg,
       identificationNumber: v.identificationNumber || null,
       attentionNotes: v.attentionNotes || null,
+      avatarKey: v.avatarKey || '01',
       // Préserver les champs non édités dans le formulaire
       birthDate: snap?.birthDate ?? null,
       recallLevel: snap?.recallLevel ?? null,
@@ -647,6 +849,7 @@ export class DogsComponent implements OnInit {
       weightKg: null,
       identificationNumber: '',
       attentionNotes: '',
+      avatarKey: '01',
     });
   }
 }

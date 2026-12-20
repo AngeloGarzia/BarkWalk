@@ -8,6 +8,7 @@ import {
   computed,
   inject,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -68,6 +69,7 @@ export interface Walk {
   routeGeojson?: RouteGeoJson | string | null;
   /** null = non visible pour le viewer ; sinon liste (souvent des pseudos). */
   participantDisplayNames?: string[] | null;
+  participantDogs?: { dogId: number; name: string; avatarKey?: string | null }[] | null;
 }
 
 interface RosterEntry {
@@ -145,7 +147,7 @@ interface RosterResponse {
                 <div class="rollcall-info">
                   <h3>{{ item.title }}</h3>
                   <p class="meta">
-                    {{ item.cityName || 'Ville' }} · {{ item.startsAt | date: 'short' }} ·
+                    {{ item.cityName || 'Ville' }} · {{ item.startsAt | date: 'EEEE d MMM · HH:mm' }} ·
                     {{ item.confirmedCount }} inscrit(s)
                   </p>
                 </div>
@@ -186,7 +188,7 @@ interface RosterResponse {
                       <app-walk-route-badge [routeGeojson]="walk.routeGeojson" />
                     </h3>
                     <p class="meta">
-                      {{ walk.cityName || 'Ville' }} · {{ walk.startsAt | date: 'short' }}
+                      {{ walk.cityName || 'Ville' }} · {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
                     </p>
                     <div class="tags">
                       <span class="tag">{{ walkTypeLabel(walk.walkType) }}</span>
@@ -196,7 +198,10 @@ interface RosterResponse {
                       >{{ walkStatusLabel(walk.status) }}</span>
                       <span class="tag">{{ walk.bookedCount }}/{{ walk.capacity }}</span>
                     </div>
-                    <app-walk-participants [names]="walk.participantDisplayNames" />
+                    <app-walk-participants
+                      [dogs]="walk.participantDogs"
+                      [names]="walk.participantDisplayNames"
+                    />
                   </div>
                   <div class="mine-actions">
                     @if (canLaunchWalk(walk)) {
@@ -283,11 +288,14 @@ interface RosterResponse {
                   }
                   <span class="tag">{{ walk.bookedCount }}/{{ walk.capacity }}</span>
                 </div>
-                <app-walk-participants [names]="walk.participantDisplayNames" />
+                <app-walk-participants
+                  [dogs]="walk.participantDogs"
+                  [names]="walk.participantDisplayNames"
+                />
               </div>
               <div class="walk-meta">
                 <span class="price">{{ (walk.priceCents / 100) | number: '1.0-2' }} €</span>
-                <span class="walker">{{ walk.startsAt | date: 'short' }}</span>
+                <span class="walker">{{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}</span>
                 @if (canEditWalk(walk)) {
                   <button
                     type="button"
@@ -393,7 +401,7 @@ interface RosterResponse {
                                       @if (walk.organizerDisplayName) {
                                         · {{ walk.organizerDisplayName }}
                                       }
-                                      · {{ walk.startsAt | date: 'short' }}
+                                      · {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
                                       @if (walk.archivedAt) {
                                         · archivée
                                       }
@@ -405,7 +413,10 @@ interface RosterResponse {
                                         [attr.data-status]="statusPillKey(walk)"
                                       >{{ walkStatusLabel(walk.status) }}</span>
                                     </div>
-                                    <app-walk-participants [names]="walk.participantDisplayNames" />
+                                    <app-walk-participants
+                      [dogs]="walk.participantDogs"
+                      [names]="walk.participantDisplayNames"
+                    />
                                   </div>
                                   <a
                                     class="btn-book ghost"
@@ -467,9 +478,9 @@ interface RosterResponse {
                         @if (walk.organizerDisplayName) {
                           {{ walk.organizerDisplayName }} ·
                         }
-                        {{ walk.startsAt | date: 'short' }}
+                        {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
                         @if (walk.archivedAt) {
-                          · archivée {{ walk.archivedAt | date: 'shortDate' }}
+                          · archivée {{ walk.archivedAt | date: 'd MMM yyyy' }}
                         }
                       </p>
                       <div class="tags">
@@ -484,7 +495,10 @@ interface RosterResponse {
                           </span>
                         }
                       </div>
-                      <app-walk-participants [names]="walk.participantDisplayNames" />
+                      <app-walk-participants
+                      [dogs]="walk.participantDogs"
+                      [names]="walk.participantDisplayNames"
+                    />
                     </div>
                     <a
                       class="btn-book ghost"
@@ -517,7 +531,7 @@ interface RosterResponse {
             <div>
               <h2 id="rollcall-title">Présents — {{ roster.title }}</h2>
               <p class="muted">
-                Fin prévue {{ roster.endsAt | date: 'short' }}. Cochez les présents, laissez décoché =
+                Fin prévue {{ roster.endsAt | date: 'EEEE d MMM · HH:mm' }}. Cochez les présents, laissez décoché =
                 absent.
               </p>
             </div>
@@ -559,6 +573,7 @@ interface RosterResponse {
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .catalog-page {
@@ -859,22 +874,35 @@ interface RosterResponse {
       }
       .walk-card {
         background: var(--surface);
-        border-radius: var(--radius-md);
-        border: 1px solid var(--line);
-        padding: 1.05rem;
+        border-radius: var(--radius-lg);
+        border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+        padding: 1.1rem 1.15rem;
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
         gap: 1rem;
         box-shadow: var(--shadow-sm);
+        transition:
+          transform 0.18s ease,
+          box-shadow 0.18s ease;
+      }
+      .walk-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-md);
       }
       .walk-thumb {
-        width: 4.5rem;
-        height: 4.5rem;
+        width: 4.6rem;
+        height: 4.6rem;
         object-fit: cover;
-        border-radius: var(--radius-sm);
+        border-radius: 999px;
         flex-shrink: 0;
         background: var(--bg);
+        border: 2px solid #fff;
+        box-shadow: 0 2px 8px rgba(28, 58, 34, 0.12);
+      }
+      .walk-thumb.sm {
+        width: 3.1rem;
+        height: 3.1rem;
       }
       .walk-card.is-pulse {
         animation: walk-tile-pulse 1.7s ease-in-out 3;
@@ -919,16 +947,19 @@ interface RosterResponse {
       .tags {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.4rem;
+        gap: 0.35rem;
       }
       .tag {
-        display: inline-block;
-        background: var(--forest-soft);
+        display: inline-flex;
+        align-items: center;
+        background: color-mix(in srgb, var(--forest) 10%, #fff);
+        border: 1px solid color-mix(in srgb, var(--forest) 16%, transparent);
         border-radius: var(--radius-pill);
-        padding: 0.2rem 0.65rem;
-        font-size: 0.75rem;
-        color: var(--forest);
-        font-weight: 600;
+        padding: 0.22rem 0.68rem;
+        font-size: 0.72rem;
+        color: var(--forest-deep);
+        font-weight: 700;
+        line-height: 1.2;
       }
       .walk-meta {
         display: flex;
@@ -1012,19 +1043,24 @@ interface RosterResponse {
       .status-chip {
         border: 1px solid transparent;
         font: inherit;
-        font-size: 0.78rem;
-        font-weight: 600;
-        padding: 0.28rem 0.55rem;
-        border-radius: var(--radius-sm);
+        font-size: 0.74rem;
+        font-weight: 800;
+        padding: 0.3rem 0.7rem;
+        border-radius: var(--radius-pill);
         cursor: pointer;
+        box-shadow: 0 1px 2px rgba(28, 58, 34, 0.04);
         transition:
           background 0.12s ease,
           color 0.12s ease,
-          border-color 0.12s ease;
+          border-color 0.12s ease,
+          transform 0.12s ease;
+      }
+      .status-chip:hover {
+        transform: translateY(-1px);
       }
       .status-pill {
         border: 1px solid transparent;
-        font-weight: 600;
+        font-weight: 800;
       }
       .status-chip[data-status='ALL'],
       .status-pill[data-status='ALL'] {
@@ -1253,9 +1289,9 @@ interface RosterResponse {
       .archived-item:last-child {
         border-bottom: 0;
       }
-      .walk-thumb.sm {
-        width: 3.25rem;
-        height: 3.25rem;
+      .archived-item .walk-thumb.sm {
+        width: 3.1rem;
+        height: 3.1rem;
       }
       .archived-info {
         flex: 1;
@@ -1659,6 +1695,8 @@ export class CatalogComponent implements OnInit, OnDestroy {
       title: walk.title,
       description: walk.description,
       meetingPointId: walk.meetingPointId,
+      meetingPointName: walk.meetingPointName,
+      meetingPointAddress: walk.meetingPointAddress,
       lat: walk.lat,
       lng: walk.lng,
       startsAt: walk.startsAt,

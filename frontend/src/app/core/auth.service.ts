@@ -151,6 +151,11 @@ export class AuthService {
     return this.http.post<AuthResponse>('/api/auth/login', payload).pipe(tap((res) => this.store(res)));
   }
 
+  /** Demande un lien de réinitialisation / connexion (anti-énumération côté API). */
+  requestMagicLink(email: string): Observable<void> {
+    return this.http.post<void>('/api/auth/magic-link', { email });
+  }
+
   register(payload: RegisterRequest): Observable<RegisterResponse> {
     return this.http.post<RegisterResponse>('/api/auth/register', payload);
   }
@@ -169,10 +174,6 @@ export class AuthService {
 
   resetPassword(token: string, password: string): Observable<void> {
     return this.http.post<void>('/api/auth/reset-password', { token, password });
-  }
-
-  requestMagicLink(email: string): Observable<void> {
-    return this.http.post<void>('/api/auth/magic-link', { email });
   }
 
   magicLogin(token: string): Observable<AuthResponse> {

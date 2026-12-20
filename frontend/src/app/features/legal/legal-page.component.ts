@@ -1,5 +1,5 @@
 // Mise en page commune des pages légales publiques.
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LegalDocument } from './content/legal-document';
 import { fillLegalPlaceholders, formatLegalLastUpdated, LEGAL_CONFIG } from './legal.config';
@@ -37,6 +37,7 @@ import { fillLegalPlaceholders, formatLegalLastUpdated, LEGAL_CONFIG } from './l
       }
     </article>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .legal-page {

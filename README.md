@@ -1,6 +1,6 @@
 # Bark & Walk V1
 
-Application full-stack : **Angular 21 PWA** + **Spring Boot 4.2** + **PostgreSQL**, multi-villes France (nom ou code postal).
+Application full-stack : **Angular 22 PWA** + **Spring Boot 4.2** + **PostgreSQL**, multi-villes France (nom ou code postal).
 
 ## Structure
 
@@ -10,7 +10,7 @@ BarkWalk/
 ├── docker-compose.yml      # Postgres + MinIO + Mailhog
 ├── backend/                # API Spring Boot (JWT, CRUD métier)
 ├── frontend/               # Angular (auth, catalogue, chiens, admin…)
-├── .nvmrc                  # Node 24.12.0 (CI + local)
+├── .nvmrc                  # Node 24.22.3 (CI + local)
 └── .env.example
 ```
 
@@ -18,11 +18,11 @@ BarkWalk/
 
 | Couche | Techno |
 |--------|--------|
-| Backend | Spring Boot **4.2.0**, Java **21** |
+| Backend | Spring Boot **4.2.1**, Java **21** |
 | Starters | WebMVC, JPA, Security, Validation, Actuator, Flyway, Mail, Cache, OAuth2 client |
-| Extra | JWT (jjwt), Stripe, AWS S3 SDK, Bucket4j, springdoc 3.2.1 |
+| Extra | JWT (jjwt), Stripe, AWS S3 SDK, Bucket4j, springdoc 3.3.0 |
 | DB | PostgreSQL 17 + Flyway |
-| Front | Angular **21**, MapLibre, date-fns, Node **24.12** |
+| Front | Angular **22**, MapLibre, date-fns, Node **24.22** |
 | Infra locale | MinIO (docs), Mailhog (emails) |
 | CI | GitHub Actions : `mvn verify` (JaCoCo + Checkstyle + SpotBugs) + `npm run test:ci` + CodeQL + SonarCloud |
 

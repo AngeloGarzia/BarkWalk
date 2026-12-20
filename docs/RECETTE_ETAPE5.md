@@ -56,7 +56,7 @@
 - [x] Rate-limit / verrouillage login (Bucket4j + compteur échecs)
 - [x] Liens médias signés HMAC (`/api/media/...?exp=&sig=`) ; S3/MinIO à brancher avant prod
 - [x] Confirmation paiement uniquement via webhook Stripe signé (`Webhook.constructEvent`, 503 sans secret, 400 si signature invalide)
-- [x] CI : backend `mvn verify` + frontend `npm run test:ci` (Node 24.12)
+- [x] CI : backend `mvn verify` + frontend `npm run test:ci` (Node 24.22)
 
 ## Risques / points ouverts
 

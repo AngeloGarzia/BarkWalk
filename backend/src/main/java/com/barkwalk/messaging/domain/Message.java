@@ -24,6 +24,7 @@ public class Message {
     public String getPhotoKey() { return photoKey; }
     public void setPhotoKey(String photoKey) { this.photoKey = photoKey; }
     public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getReadAt() { return readAt; }
     public void setReadAt(Instant readAt) { this.readAt = readAt; }
 }

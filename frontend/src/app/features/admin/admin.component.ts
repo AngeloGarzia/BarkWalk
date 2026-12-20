@@ -1,6 +1,6 @@
 // Tableau de bord administration.
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { energyLabel, sizeLabel, walkStatusLabel } from '../../shared/labels';
@@ -67,7 +67,10 @@ interface ArchivedWalk {
             <h1>Administration</h1>
             <p class="subtitle">Tableau de bord, validation chiens et profils.</p>
           </div>
-          <a routerLink="/admin/settings" class="btn-ghost">Paramètres</a>
+          <div class="header-actions">
+            <a routerLink="/messaging" class="btn-ghost">Modérer messages</a>
+            <a routerLink="/admin/settings" class="btn-ghost">Paramètres</a>
+          </div>
         </div>
       </header>
 
@@ -196,9 +199,9 @@ interface ArchivedWalk {
                 <div class="dog-info">
                   <strong>{{ walk.title }}</strong>
                   <span
-                    >{{ walkStatusLabel(walk.status) }} · {{ walk.startsAt | date: 'short' }}
+                    >{{ walkStatusLabel(walk.status) }} · {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
                     @if (walk.archivedAt) {
-                      · archivée {{ walk.archivedAt | date: 'short' }}
+                      · archivée {{ walk.archivedAt | date: 'd MMM yyyy' }}
                     }
                   </span>
                   <span class="dog-detail">{{ walk.bookedCount }} réservation(s)</span>
@@ -255,6 +258,7 @@ interface ArchivedWalk {
       </section>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .admin-page {
@@ -271,6 +275,11 @@ interface ArchivedWalk {
         align-items: flex-start;
         gap: 1rem;
         flex-wrap: wrap;
+      }
+      .header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
       }
       h1 {
         font-family: var(--font-display);

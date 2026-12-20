@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-// Points de rendez-vous actifs par commune (lecture + création carte).
+// Points de rendez-vous actifs par commune (lecture, création et retrait carte).
 @Service
 public class MeetingPointService {
     private static final int MAX_CREATES_PER_DAY = 20;
@@ -76,6 +76,18 @@ public class MeetingPointService {
         mp.setCreatedBy(userId);
         mp.setCreatedAt(Instant.now());
         return toResponse(meetingPointRepository.save(mp));
+    }
+
+    // Retire le pin de la carte. Les balades déjà liées conservent le lieu.
+    @Transactional
+    public void deactivate(Long id) {
+        MeetingPoint mp = meetingPointRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Meeting point not found"));
+        if (!mp.isActive()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Meeting point not found");
+        }
+        mp.setActive(false);
+        meetingPointRepository.save(mp);
     }
 
     private void requireCreator() {

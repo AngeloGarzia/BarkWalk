@@ -1,30 +1,40 @@
 // Coquille app : contenu + navigation bas style POC (Accueil / Balades / Messages / Chiens / Profil).
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { Component, HostListener, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter } from 'rxjs';
 import { AttendanceReminderService } from '../core/attendance-reminder.service';
 import { AuthService } from '../core/auth.service';
+import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
 
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, BrandLogoComponent],
   template: `
-    <div class="shell">
+    <div class="shell" [class.home-shell]="isHome()">
+      @if (!isHome()) {
       <header class="top-brand" role="banner">
         <a routerLink="/" class="brand" aria-label="Bark & Walk — accueil">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <circle cx="7.2" cy="8" r="1.5" fill="currentColor" />
-              <circle cx="16.8" cy="8" r="1.5" fill="currentColor" />
-              <circle cx="5" cy="12.2" r="1.35" fill="currentColor" />
-              <circle cx="19" cy="12.2" r="1.35" fill="currentColor" />
-              <ellipse cx="12" cy="15.4" rx="3" ry="2.4" fill="currentColor" />
-            </svg>
-          </span>
-          <span class="brand-wordmark">BARK &amp; WALK</span>
+          <app-brand-logo />
         </a>
+        @if (showBack()) {
+          <button type="button" class="back-btn" (click)="goBack()" aria-label="Retour à la page précédente">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M15 5 8 12l7 7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>Retour</span>
+          </button>
+        }
       </header>
+      }
 
       <main class="main-content">
         <router-outlet />
@@ -197,6 +207,7 @@ import { AuthService } from '../core/auth.service';
       </nav>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .shell {
@@ -212,42 +223,52 @@ import { AuthService } from '../core/auth.service';
         z-index: 50;
         display: flex;
         align-items: center;
+        justify-content: space-between;
+        gap: 0.55rem;
         min-height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
-        padding: calc(0.45rem + env(safe-area-inset-top, 0px)) 1rem 0.45rem;
-        background: color-mix(in srgb, var(--bg) 92%, transparent);
-        border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-        backdrop-filter: blur(10px);
+        padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 1rem 0.55rem;
+        background: var(--forest);
+        border-bottom: none;
+        box-shadow: none;
+      }
+
+      .back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.15rem;
+        margin: 0 0 0 auto;
+        padding: 0.35rem 0.7rem 0.35rem 0.35rem;
+        border: 1px solid color-mix(in srgb, #fff 22%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, #fff 12%, transparent);
+        color: var(--on-forest);
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: none;
+        flex-shrink: 0;
+      }
+
+      .back-btn svg {
+        width: 1.15rem;
+        height: 1.15rem;
+      }
+
+      .back-btn:hover {
+        background: color-mix(in srgb, #fff 22%, transparent);
+        color: #fff;
       }
 
       .brand {
         display: inline-flex;
         align-items: center;
-        gap: 0.45rem;
         text-decoration: none;
-        color: var(--forest);
+        color: var(--logo-cream);
       }
 
-      .brand:hover {
-        color: var(--forest-deep);
-      }
-
-      .brand-mark {
-        width: 1.55rem;
-        height: 1.55rem;
-        display: grid;
-        place-items: center;
-        color: inherit;
-      }
-
-      .brand-mark svg {
-        width: 100%;
-        height: 100%;
-      }
-
-      .brand-wordmark {
-        font-size: 1.05rem;
-        letter-spacing: 0.04em;
-        color: inherit;
+      .home-shell .main-content {
+        padding-bottom: calc(var(--nav-h) + 2.4rem + env(safe-area-inset-bottom, 0px));
       }
 
       .main-content {
@@ -292,13 +313,13 @@ import { AuthService } from '../core/auth.service';
         grid-template-columns: repeat(5, 1fr);
         gap: 0.15rem;
         height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
-        padding: 0.45rem 0.35rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
-        background: rgba(255, 255, 255, 0.96);
-        border-top: 1px solid var(--line);
-        backdrop-filter: blur(10px);
+        padding: 0.5rem 0.4rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+        background: rgba(255, 255, 255, 0.97);
+        border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+        backdrop-filter: blur(14px);
         max-width: 32rem;
         margin: 0 auto;
-        box-shadow: 0 -6px 24px rgba(31, 61, 34, 0.06);
+        box-shadow: 0 -10px 28px rgba(28, 58, 34, 0.08);
       }
 
       .tab-wrap {
@@ -381,18 +402,18 @@ import { AuthService } from '../core/auth.service';
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 0.2rem;
+        gap: 0.22rem;
         width: 100%;
-        color: #8a9186;
+        color: #879188;
         text-decoration: none;
-        font-size: 0.68rem;
-        font-weight: 600;
-        border-radius: 12px;
+        font-size: 0.67rem;
+        font-weight: 700;
+        border-radius: 14px;
         border: 0;
         background: transparent;
         cursor: pointer;
         font-family: inherit;
-        padding: 0;
+        padding: 0.15rem 0;
         transition:
           color 0.15s ease,
           background 0.15s ease;
@@ -458,7 +479,11 @@ import { AuthService } from '../core/auth.service';
       }
 
       .tab.active {
-        color: var(--forest);
+        color: var(--forest-deep);
+      }
+
+      .tab.active svg {
+        stroke-width: 2.1;
       }
 
       .tab.needs-attention.active {
@@ -466,8 +491,8 @@ import { AuthService } from '../core/auth.service';
       }
 
       .tab:hover {
-        color: var(--forest-deep);
-        background: var(--forest-soft);
+        color: var(--forest);
+        background: color-mix(in srgb, var(--forest-soft) 70%, #fff);
       }
 
       @media (min-width: 720px) {
@@ -486,6 +511,7 @@ export class ShellComponent {
   protected readonly auth = inject(AuthService);
   protected readonly attendance = inject(AttendanceReminderService);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
 
   protected readonly walksMenuOpen = signal(false);
   private readonly currentUrl = signal(this.router.url);
@@ -497,6 +523,24 @@ export class ShellComponent {
         this.currentUrl.set(e.urlAfterRedirects);
         this.walksMenuOpen.set(false);
       });
+  }
+
+  protected isHome(): boolean {
+    const path = this.currentUrl().split('?')[0].split('#')[0];
+    return path === '/' || path === '';
+  }
+
+  protected showBack(): boolean {
+    return !this.isHome();
+  }
+
+  protected goBack(): void {
+    const state = this.location.getState() as { navigationId?: number } | null;
+    if (state?.navigationId && state.navigationId > 1) {
+      this.location.back();
+      return;
+    }
+    void this.router.navigateByUrl('/');
   }
 
   @HostListener('document:click')

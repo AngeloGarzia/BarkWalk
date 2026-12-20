@@ -9,52 +9,28 @@ describe('WalkParticipantsComponent', () => {
     }).compileComponents();
   });
 
-  // Vérifie la création du composant participants.
   it('Se crée sans erreur.', () => {
     const fixture = TestBed.createComponent(WalkParticipantsComponent);
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  // N'affiche rien si names est null (accès non autorisé).
-  it("N'affiche rien si names est null.", () => {
+  it("N'affiche rien si names est null et dogs absent.", () => {
     const fixture = TestBed.createComponent(WalkParticipantsComponent);
     fixture.componentInstance.names = null;
     fixture.detectChanges();
-    const div = fixture.nativeElement.querySelector('.participants');
-    expect(div).toBeNull();
+    expect(fixture.nativeElement.querySelector('.participants')).toBeNull();
   });
 
-  // Affiche "Aucun inscrit" si names est un tableau vide.
-  it('Affiche "Aucun inscrit" si la liste est vide.', () => {
+  it('Affiche les avatars stickers quand dogs est fourni.', () => {
     const fixture = TestBed.createComponent(WalkParticipantsComponent);
-    fixture.componentInstance.names = [];
+    fixture.componentInstance.dogs = [
+      { dogId: 1, name: 'Pixel', avatarKey: '05' },
+      { dogId: 2, name: 'Nala', avatarKey: '03' },
+    ];
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Aucun inscrit');
-  });
-
-  // Affiche les pseudos avec @ si pas de nom composé ni préfixe @.
-  it('Préfixe un pseudo simple avec @.', () => {
-    const fixture = TestBed.createComponent(WalkParticipantsComponent);
-    fixture.componentInstance.names = ['alice'];
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('@alice');
-  });
-
-  // Ne double-préfixe pas un pseudo déjà à @.
-  it("Ne double-préfixe pas un pseudo déjà préfixé par @.", () => {
-    const fixture = TestBed.createComponent(WalkParticipantsComponent);
-    fixture.componentInstance.names = ['@bob'];
-    fixture.detectChanges();
-    const text: string = fixture.nativeElement.textContent;
-    expect(text).toContain('@bob');
-    expect(text.includes('@@bob')).toBe(false);
-  });
-
-  // Les noms composés (avec espace) ne sont pas préfixés.
-  it("N'ajoute pas @ pour un nom composé (prénom nom).", () => {
-    const fixture = TestBed.createComponent(WalkParticipantsComponent);
-    fixture.componentInstance.names = ['Jean Dupont'];
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Jean Dupont');
+    expect(fixture.nativeElement.querySelectorAll('.avatar').length).toBe(2);
+    expect(fixture.nativeElement.textContent).toContain('2 chiens');
+    const img = fixture.nativeElement.querySelector('img') as HTMLImageElement;
+    expect(img.getAttribute('src')).toContain('/dog-avatars/05.svg');
   });
 });

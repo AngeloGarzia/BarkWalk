@@ -2,6 +2,7 @@ package com.barkwalk.walk.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
@@ -81,11 +82,21 @@ class WalkCalendarOverviewTest {
         assertThat(walkService.calendarOverview()).isEmpty();
     }
 
-    // Autorise l'agenda pour un organisateur communautaire.
+    // Organisateur : uniquement ses balades (pas le catalogue admin global).
     @Test
-    void calendarOverview_allowsCommunityOrg() {
+    void calendarOverview_allowsCommunityOrgOwnWalksOnly() {
         SecurityTestSupport.authenticate(2L, "org@barkwalk.fr", Role.USER, Role.MEMBER, Role.COMMUNITY_ORG);
-        when(walkRepository.findAdminOverview(isNull(), isNull())).thenReturn(List.of());
+        when(walkerProfileRepository.findByUserId(2L)).thenReturn(java.util.Optional.empty());
+        when(walkRepository.findMine(eq(2L), isNull())).thenReturn(List.of());
+        assertThat(walkService.calendarOverview()).isEmpty();
+    }
+
+    // Encadrant staff : agenda sur ses balades assignées / organisées.
+    @Test
+    void calendarOverview_allowsWalkerStaff() {
+        SecurityTestSupport.authenticate(3L, "walker@barkwalk.fr", Role.USER, Role.WALKER_STAFF);
+        when(walkerProfileRepository.findByUserId(3L)).thenReturn(java.util.Optional.empty());
+        when(walkRepository.findMine(eq(3L), isNull())).thenReturn(List.of());
         assertThat(walkService.calendarOverview()).isEmpty();
     }
 

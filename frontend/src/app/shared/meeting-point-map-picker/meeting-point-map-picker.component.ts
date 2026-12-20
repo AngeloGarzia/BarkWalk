@@ -10,6 +10,7 @@ import {
   Output,
   SimpleChanges,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import {
   LngLatBounds,
@@ -36,7 +37,7 @@ export interface MeetingPointPin {
   template: `
     <div class="mp-picker">
       <p class="hint">
-        Cliquez un pin existant, ou cliquez la carte pour placer le rendez-vous.
+        Cliquez un pin pour le choisir, ou la carte pour en placer un nouveau.
       </p>
       <div class="map-wrap">
         <div #mapContainer class="map" role="application" aria-label="Choisir le point de rendez-vous"></div>
@@ -46,6 +47,7 @@ export interface MeetingPointPin {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .mp-picker {
@@ -116,7 +118,16 @@ export class MeetingPointMapPickerComponent implements AfterViewInit, OnChanges,
   @Output() readonly meetingPointSelected = new EventEmitter<number>();
   @Output() readonly mapPlace = new EventEmitter<{ lat: number; lng: number }>();
 
-  protected selectedLabel = '';
+  protected get selectedLabel(): string {
+    if (this.selectedId == null) {
+      return '';
+    }
+    const selected = this.meetingPoints.find(
+      (point) =>
+        point.id === this.selectedId && Number.isFinite(point.lat) && Number.isFinite(point.lng),
+    );
+    return selected ? `${selected.name} — ${selected.address}` : '';
+  }
 
   private map?: MapLibreMap;
   private mapReady = false;
@@ -189,10 +200,6 @@ export class MeetingPointMapPickerComponent implements AfterViewInit, OnChanges,
     const pins = this.meetingPoints.filter(
       (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng),
     );
-    const selected = pins.find((p) => p.id === this.selectedId) ?? null;
-    this.selectedLabel = selected
-      ? `${selected.name} — ${selected.address}`
-      : '';
 
     for (const point of pins) {
       const el = document.createElement('button');

@@ -26,6 +26,8 @@ export interface Dog {
   refusalReason?: string | null;
   createdAt: string;
   photos?: DogPhoto[];
+  /** Sticker prédéfini 01–20 (affiché sur les balades). */
+  avatarKey?: string | null;
 }
 
 export interface DogRequest {
@@ -44,4 +46,5 @@ export interface DogRequest {
   leashPulling?: string | null;
   attentionNotes?: string | null;
   dangerCategory?: string | null;
+  avatarKey?: string | null;
 }

@@ -93,6 +93,33 @@ class MeetingPointServiceTest {
         assertThat(response.cityId()).isEqualTo(2L);
     }
 
+    /** Désactive le point pour le retirer de la carte sans casser les balades liées. */
+    @Test
+    void deactivate_marksPointInactive() {
+        MeetingPoint mp = meetingPoint(4L, 2L, "Jardin", "1 rue");
+        when(meetingPointRepository.findById(4L)).thenReturn(Optional.of(mp));
+        when(meetingPointRepository.save(mp)).thenReturn(mp);
+
+        meetingPointService.deactivate(4L);
+
+        assertThat(mp.isActive()).isFalse();
+        verify(meetingPointRepository).save(mp);
+    }
+
+    /** Un point déjà retiré n'est plus supprimable. */
+    @Test
+    void deactivate_rejectsAlreadyInactive() {
+        MeetingPoint mp = meetingPoint(4L, 2L, "Jardin", "1 rue");
+        mp.setActive(false);
+        when(meetingPointRepository.findById(4L)).thenReturn(Optional.of(mp));
+
+        assertThatThrownBy(() -> meetingPointService.deactivate(4L))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        verify(meetingPointRepository, never()).save(any());
+    }
+
     @Test
     void create_forbidsPlainMember() {
         SecurityTestSupport.authenticate(4L, "membre@example.com", Role.USER);

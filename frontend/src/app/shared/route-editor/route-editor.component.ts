@@ -11,6 +11,7 @@ import {
   SimpleChanges,
   ViewChild,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import {
   GeoJSONSource,
@@ -60,6 +61,7 @@ export interface RouteGeoJson {
       </p>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .route-editor {

@@ -1,7 +1,7 @@
 // Messagerie R13 : fils WALK + DIRECT, envoi, lecture, blocage.
 import { DatePipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 
@@ -41,9 +41,20 @@ interface MessageRow {
     <div class="messaging-page">
       <header class="page-header">
         <h1>Messages</h1>
-        <p class="subtitle">Fils de balade et messages privés (règles club R13).</p>
+        <p class="subtitle">
+          @if (isAdmin()) {
+            Modération : tous les fils des membres sont visibles.
+          } @else {
+            Fils de balade et messages privés (règles club R13).
+          }
+        </p>
       </header>
 
+      @if (isAdmin()) {
+        <p class="banner warn" role="status">
+          Mode admin — lecture de toutes les conversations pour modération.
+        </p>
+      }
       @if (error()) {
         <p class="banner error" role="alert">{{ error() }}</p>
       }
@@ -90,7 +101,7 @@ interface MessageRow {
                     <strong class="title">{{ c.title }}</strong>
                     <p class="preview">{{ c.lastMessagePreview || 'Aucun message' }}</p>
                     @if (c.lastMessageAt) {
-                      <time>{{ c.lastMessageAt | date: 'short' }}</time>
+                      <time>{{ c.lastMessageAt | date: 'd MMM · HH:mm' }}</time>
                     }
                   </button>
                 </li>
@@ -117,19 +128,21 @@ interface MessageRow {
 
             @if (conv.conversationType === 'WALK' || conv.conversationType === 'DIRECT') {
               <div class="members">
-                @for (m of peers(conv); track m.userId) {
+                @for (m of participants(conv); track m.userId) {
                   <div class="member-row">
                     <span>{{ m.displayName }}</span>
-                    <div class="member-actions">
-                      @if (conv.conversationType === 'WALK') {
-                        <button type="button" class="linkish" (click)="startDirect(m.userId)">
-                          Message privé
+                    @if (!isAdmin()) {
+                      <div class="member-actions">
+                        @if (conv.conversationType === 'WALK') {
+                          <button type="button" class="linkish" (click)="startDirect(m.userId)">
+                            Message privé
+                          </button>
+                        }
+                        <button type="button" class="linkish danger" (click)="blockUser(m.userId, m.displayName)">
+                          Bloquer
                         </button>
-                      }
-                      <button type="button" class="linkish danger" (click)="blockUser(m.userId, m.displayName)">
-                        Bloquer
-                      </button>
-                    </div>
+                      </div>
+                    }
                   </div>
                 }
               </div>
@@ -145,7 +158,7 @@ interface MessageRow {
                   <article class="bubble" [class.mine]="msg.senderId === myUserId()">
                     <header>
                       <strong>{{ msg.senderDisplayName }}</strong>
-                      <time>{{ msg.createdAt | date: 'short' }}</time>
+                      <time>{{ msg.createdAt | date: 'd MMM · HH:mm' }}</time>
                     </header>
                     <p>{{ msg.body }}</p>
                   </article>
@@ -153,7 +166,9 @@ interface MessageRow {
               }
             </div>
 
-            @if (conv.archivedAt) {
+            @if (isAdmin() && !isParticipant(conv)) {
+              <p class="banner warn">Lecture seule (modération) — vous n’êtes pas participant de ce fil.</p>
+            } @else if (conv.archivedAt) {
               <p class="banner warn">Ce fil est archivé — plus d’envoi possible.</p>
             } @else {
               <form class="composer" (ngSubmit)="send()">
@@ -174,13 +189,20 @@ interface MessageRow {
             }
           } @else {
             <div class="placeholder">
-              <p>Sélectionnez une conversation pour lire et répondre.</p>
+              <p>
+                @if (isAdmin()) {
+                  Sélectionnez une conversation pour la modérer.
+                } @else {
+                  Sélectionnez une conversation pour lire et répondre.
+                }
+              </p>
             </div>
           }
         </section>
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .messaging-page {
@@ -504,6 +526,10 @@ export class MessagingComponent implements OnInit {
     return this.auth.userId();
   }
 
+  protected isAdmin(): boolean {
+    return this.auth.isAdmin();
+  }
+
   ngOnInit(): void {
     this.loadConversations();
   }
@@ -531,10 +557,25 @@ export class MessagingComponent implements OnInit {
     return (conv.members || []).filter((m) => m.userId !== me);
   }
 
+  protected participants(conv: ConversationRow): MemberSummary[] {
+    if (this.isAdmin() && !this.isParticipant(conv)) {
+      return conv.members || [];
+    }
+    return this.peers(conv);
+  }
+
+  protected isParticipant(conv: ConversationRow): boolean {
+    const me = this.myUserId();
+    return me != null && (conv.members || []).some((m) => m.userId === me);
+  }
+
   protected loadConversations(): void {
     this.loadingList.set(true);
     this.error.set(null);
-    this.http.get<ConversationRow[]>('/api/messaging/conversations').subscribe({
+    const url = this.isAdmin()
+      ? '/api/messaging/admin/conversations'
+      : '/api/messaging/conversations';
+    this.http.get<ConversationRow[]>(url).subscribe({
       next: (rows) => {
         this.conversations.set(rows);
         this.loadingList.set(false);
@@ -617,10 +658,18 @@ export class MessagingComponent implements OnInit {
 
   private loadMessages(conversationId: number): void {
     this.loadingMessages.set(true);
-    this.http.get<MessageRow[]>(`/api/messaging/conversations/${conversationId}/messages`).subscribe({
+    const conv = this.selected();
+    const moderationOnly = this.isAdmin() && !!conv && !this.isParticipant(conv);
+    const url = moderationOnly
+      ? `/api/messaging/admin/conversations/${conversationId}/messages`
+      : `/api/messaging/conversations/${conversationId}/messages`;
+    this.http.get<MessageRow[]>(url).subscribe({
       next: (rows) => {
         this.messages.set(rows);
         this.loadingMessages.set(false);
+        if (moderationOnly) {
+          return;
+        }
         this.http.post<ConversationRow>(`/api/messaging/conversations/${conversationId}/read`, {}).subscribe({
           next: (updated) => {
             this.selected.set(updated);

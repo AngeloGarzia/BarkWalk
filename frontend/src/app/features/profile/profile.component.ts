@@ -1,6 +1,6 @@
 // Consultation et édition du profil — champs sensibles → validation admin.
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
@@ -33,6 +33,8 @@ interface OrganizedWalk {
   cityId: number;
   cityName?: string | null;
   meetingPointId: number;
+  meetingPointName?: string | null;
+  meetingPointAddress?: string | null;
   lat?: number | null;
   lng?: number | null;
   walkType: string;
@@ -55,6 +57,7 @@ interface OrganizedWalk {
   routeHint?: string | null;
   routeGeojson?: RouteGeoJson | string | null;
   participantDisplayNames?: string[] | null;
+  participantDogs?: { dogId: number; name: string; avatarKey?: string | null }[] | null;
 }
 
 interface UserProfile {
@@ -178,7 +181,7 @@ interface UserProfile {
                       <app-walk-route-badge [routeGeojson]="walk.routeGeojson" />
                     </h3>
                     <p class="walk-meta">
-                      {{ walk.cityName || 'Ville' }} · {{ walk.startsAt | date: 'short' }}
+                      {{ walk.cityName || 'Ville' }} · {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
                     </p>
                     <div class="tags">
                       <span class="tag">{{ walkTypeLabel(walk.walkType) }}</span>
@@ -199,7 +202,10 @@ interface UserProfile {
                         <span class="tag status-tag" data-status="ARCHIVED">Archivée</span>
                       }
                     </div>
-                    <app-walk-participants [names]="walk.participantDisplayNames" />
+                    <app-walk-participants
+                      [dogs]="walk.participantDogs"
+                      [names]="walk.participantDisplayNames"
+                    />
                   </div>
                   <div class="tile-actions">
                     @if (canLaunchWalk(walk)) {
@@ -351,6 +357,7 @@ interface UserProfile {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .profile-page {
@@ -453,12 +460,16 @@ interface UserProfile {
         gap: 0.35rem;
       }
       .tag {
-        background: var(--forest-soft);
-        color: var(--forest);
+        display: inline-flex;
+        align-items: center;
+        background: color-mix(in srgb, var(--forest) 10%, #fff);
+        border: 1px solid color-mix(in srgb, var(--forest) 16%, transparent);
+        color: var(--forest-deep);
         border-radius: var(--radius-pill);
-        padding: 0.15rem 0.55rem;
+        padding: 0.22rem 0.68rem;
         font-size: 0.72rem;
-        font-weight: 600;
+        font-weight: 700;
+        line-height: 1.2;
       }
       .status-tag[data-status='PUBLISHED'] {
         background: #e8f2e8;
@@ -574,12 +585,14 @@ interface UserProfile {
         margin-bottom: 0.5rem;
       }
       .role-badge {
-        background: var(--forest-soft);
-        color: var(--forest);
+        background: color-mix(in srgb, var(--forest) 12%, #fff);
+        border: 1px solid color-mix(in srgb, var(--forest) 18%, transparent);
+        color: var(--forest-deep);
         border-radius: var(--radius-pill);
-        padding: 0.2rem 0.6rem;
-        font-size: 0.75rem;
-        font-weight: 600;
+        padding: 0.28rem 0.75rem;
+        font-size: 0.74rem;
+        font-weight: 800;
+        box-shadow: 0 1px 2px rgba(28, 58, 34, 0.04);
       }
       .status {
         margin: 0.35rem 0 0;
@@ -1005,6 +1018,8 @@ export class ProfileComponent implements OnInit {
       title: walk.title,
       description: walk.description,
       meetingPointId: walk.meetingPointId,
+      meetingPointName: walk.meetingPointName,
+      meetingPointAddress: walk.meetingPointAddress,
       lat: walk.lat,
       lng: walk.lng,
       startsAt: walk.startsAt,

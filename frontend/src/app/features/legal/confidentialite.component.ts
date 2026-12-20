@@ -1,5 +1,5 @@
 // Page publique : politique de confidentialité.
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { CONFIDENTIALITE_CONTENT } from './content/confidentialite.content';
 import { LegalPageComponent } from './legal-page.component';
 
@@ -8,6 +8,7 @@ import { LegalPageComponent } from './legal-page.component';
   standalone: true,
   imports: [LegalPageComponent],
   template: `<app-legal-page [document]="document" />`,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class ConfidentialiteComponent {
   protected readonly document = CONFIDENTIALITE_CONTENT;

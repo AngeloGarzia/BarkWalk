@@ -49,6 +49,10 @@ public class Dog {
     @Column(name = "photo_key")
     private String photoKey;
 
+    /** Clé sticker prédéfini 01–20 (affiché sur les balades). */
+    @Column(name = "avatar_key", nullable = false, length = 8)
+    private String avatarKey = "01";
+
     @Column(name = "energy_level", nullable = false)
     private String energyLevel;
 
@@ -164,6 +168,14 @@ public class Dog {
 
     public void setPhotoKey(String photoKey) {
         this.photoKey = photoKey;
+    }
+
+    public String getAvatarKey() {
+        return avatarKey;
+    }
+
+    public void setAvatarKey(String avatarKey) {
+        this.avatarKey = avatarKey;
     }
 
     public String getEnergyLevel() {

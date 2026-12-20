@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { PhotoUploaderComponent } from './photo-uploader.component';
@@ -29,7 +29,7 @@ describe('PhotoUploaderComponent', () => {
     await TestBed.configureTestingModule({
       imports: [PhotoUploaderComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: authStub },
       ],
@@ -52,6 +52,21 @@ describe('PhotoUploaderComponent', () => {
     expect(comp.photos()).toEqual([]);
   });
 
+  // Le bouton Web n'apparaît que pour les photos d'accroche.
+  it('Affiche le bouton Web seulement si webImportUrl est fourni.', () => {
+    const withoutWeb = TestBed.createComponent(PhotoUploaderComponent);
+    withoutWeb.componentInstance.uploadUrl = '/api/test/photos';
+    withoutWeb.detectChanges();
+    expect(withoutWeb.nativeElement.querySelector('button.web')).toBeNull();
+
+    const withWeb = TestBed.createComponent(PhotoUploaderComponent);
+    withWeb.componentInstance.uploadUrl = '/api/test/photos';
+    withWeb.componentInstance.webImportUrl = '/api/walks/1/photos/from-web';
+    withWeb.detectChanges();
+    expect(withWeb.nativeElement.querySelector('button.web')?.textContent?.trim()).toBe('Web');
+  });
+
+  // initialPhotos peuple la liste.
   it('Désactive l’envoi tant que le consentement photo n’est pas confirmé.', () => {
     const fixture = TestBed.createComponent(PhotoUploaderComponent);
     fixture.componentInstance.uploadUrl = '/api/walks/1/photos?kind=GALLERY';
@@ -75,7 +90,6 @@ describe('PhotoUploaderComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Signaler cette photo');
   });
 
-  // initialPhotos peuple la liste.
   it('Charge les photos initiales via le setter initialPhotos.', () => {
     const fixture = TestBed.createComponent(PhotoUploaderComponent);
     fixture.componentInstance.uploadUrl = '/api/test/photos';

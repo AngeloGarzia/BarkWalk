@@ -1,6 +1,6 @@
 // Réservation : création (R1/R2/R3/R9), liste, annulation (R4), waitlist (R7), paiement en attente (R6).
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -45,6 +45,7 @@ interface WalkDetail {
   communityDisclaimerRequired?: boolean;
   routeGeojson?: { type: string; coordinates: [number, number][] } | string | null;
   participantDisplayNames?: string[] | null;
+  participantDogs?: { dogId: number; name: string; avatarKey?: string | null }[] | null;
 }
 
 interface BookingRow {
@@ -165,7 +166,7 @@ interface WalkHistoryPayload {
                 @if (walk.meetingPointName) {
                   · {{ walk.meetingPointName }}
                 }
-                · {{ walk.startsAt | date: 'short' }}
+                · {{ walk.startsAt | date: 'EEEE d MMM · HH:mm' }}
               </p>
               <div class="tags">
                 <span class="tag">{{ walkTypeLabel(walk.walkType) }}</span>
@@ -180,7 +181,10 @@ interface WalkHistoryPayload {
                 }
                 <span class="tag">{{ seatsLeft(walk) }}</span>
               </div>
-              <app-walk-participants [names]="walk.participantDisplayNames" />
+              <app-walk-participants
+                [dogs]="walk.participantDogs"
+                [names]="walk.participantDisplayNames"
+              />
               @if (walk.description) {
                 <p class="desc">{{ walk.description }}</p>
               }
@@ -362,7 +366,7 @@ interface WalkHistoryPayload {
                       · avec {{ b.organizerDisplayName }}
                     }
                     @if (b.startsAt) {
-                      · {{ b.startsAt | date: 'short' }}
+                      · {{ b.startsAt | date: 'EEEE d MMM · HH:mm' }}
                     }
                     @if (b.cityName) {
                       · {{ b.cityName }}
@@ -433,7 +437,7 @@ interface WalkHistoryPayload {
                   <h3>{{ r.walkTitle || 'Balade #' + r.walkId }}</h3>
                   <p class="meta">
                     @if (r.startsAt) {
-                      {{ r.startsAt | date: 'short' }} ·
+                      {{ r.startsAt | date: 'EEEE d MMM · HH:mm' }} ·
                     }
                     À noter
                   </p>
@@ -483,7 +487,7 @@ interface WalkHistoryPayload {
                 <li class="card compact">
                   <div class="card-main">
                     <h3>{{ n.walkTitle || 'Balade #' + n.walkId }}</h3>
-                    <p class="meta">{{ starsText(n.rating) }} · {{ n.createdAt | date: 'short' }}</p>
+                    <p class="meta">{{ starsText(n.rating) }} · {{ n.createdAt | date: 'd MMM yyyy' }}</p>
                     @if (n.comment) {
                       <p class="field-hint">{{ n.comment }}</p>
                     }
@@ -513,7 +517,7 @@ interface WalkHistoryPayload {
                     {{ w.dogName || 'Chien #' + w.dogId }}
                     · position {{ w.position }}
                     @if (w.startsAt) {
-                      · {{ w.startsAt | date: 'short' }}
+                      · {{ w.startsAt | date: 'EEEE d MMM · HH:mm' }}
                     }
                   </p>
                   <div class="tags">
@@ -523,7 +527,7 @@ interface WalkHistoryPayload {
                     <p class="field-hint">
                       Place proposée (R7)
                       @if (w.offerExpiresAt) {
-                        — à accepter avant {{ w.offerExpiresAt | date: 'short' }}
+                        — à accepter avant {{ w.offerExpiresAt | date: 'EEEE d MMM · HH:mm' }}
                       }
                     </p>
                   }
@@ -547,6 +551,7 @@ interface WalkHistoryPayload {
       </section>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .booking-page {
@@ -696,15 +701,20 @@ interface WalkHistoryPayload {
         gap: 0.35rem;
       }
       .tag {
-        background: var(--forest-soft);
-        color: var(--forest);
+        display: inline-flex;
+        align-items: center;
+        background: color-mix(in srgb, var(--forest) 10%, #fff);
+        border: 1px solid color-mix(in srgb, var(--forest) 16%, transparent);
+        color: var(--forest-deep);
         border-radius: var(--radius-pill);
-        padding: 0.15rem 0.55rem;
+        padding: 0.22rem 0.68rem;
         font-size: 0.72rem;
         font-weight: 700;
+        line-height: 1.2;
       }
       .tag.warn {
         background: #fff4df;
+        border-color: #efd19a;
         color: #8a5a00;
       }
       .tag.status[data-status='CONFIRMED'] {

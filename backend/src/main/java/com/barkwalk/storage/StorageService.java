@@ -1,7 +1,6 @@
 package com.barkwalk.storage;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,23 +58,28 @@ public class StorageService {
         if (file.getSize() > MAX_IMAGE_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde (max 5 Mo)");
         }
-        byte[] header;
-        try (InputStream in = file.getInputStream()) {
-            header = in.readNBytes(12);
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier image illisible");
         }
+        return storeImageBytes(folder, bytes);
+    }
+
+    public StoredImage storeImageBytes(String folder, byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier image requis");
+        }
+        if (bytes.length > MAX_IMAGE_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde (max 5 Mo)");
+        }
+        byte[] header = bytes.length >= 12 ? Arrays.copyOf(bytes, 12) : bytes;
         DetectedImage detected = detectImage(header);
         if (detected == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : JPEG, PNG, WebP");
         }
-        byte[] raw;
-        try {
-            raw = file.getBytes();
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier image illisible");
-        }
-        ImageSanitizer.SanitizedImage sanitized = ImageSanitizer.sanitize(raw, detected.contentType());
+        ImageSanitizer.SanitizedImage sanitized = ImageSanitizer.sanitize(bytes, detected.contentType());
         String key = createObjectKey(folder, "photo." + sanitized.extension());
         Path target = resolveSafe(key);
         try {

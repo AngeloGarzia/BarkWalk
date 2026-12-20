@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { difficultyLabel } from '../walk-difficulty';
 
 /** Indicateur visuel difficulté 1–10 (barres). */
@@ -23,6 +23,7 @@ import { difficultyLabel } from '../walk-difficulty';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .diff-meter {

@@ -130,11 +130,22 @@ class MessagingServiceTest {
                 .satisfies(ex -> assertThatStatus(ex, HttpStatus.FORBIDDEN));
     }
 
-    // Refuse l'accès aux messages si pas membre de la conversation.
+    // Admin peut lire un fil sans en être membre (modération).
     @Test
-    void messages_rejectsAdminWithoutMembership() {
+    void messages_allowsAdminWithoutMembership() {
         SecurityTestSupport.authenticate(99L, "admin@example.com", Role.ADMIN);
-        when(memberRepository.existsByConversationIdAndUserId(9L, 99L)).thenReturn(false);
+        when(messageRepository.findByConversationIdOrderByCreatedAtAsc(9L)).thenReturn(List.of());
+
+        messagingService.messages(9L);
+
+        verify(messageRepository).findByConversationIdOrderByCreatedAtAsc(9L);
+    }
+
+    // Refuse l'accès aux messages si utilisateur non admin hors conversation.
+    @Test
+    void messages_rejectsNonMemberWithoutAdmin() {
+        SecurityTestSupport.authenticate(1L, "user@example.com", Role.USER);
+        when(memberRepository.existsByConversationIdAndUserId(9L, 1L)).thenReturn(false);
 
         assertThatThrownBy(() -> messagingService.messages(9L))
                 .isInstanceOf(ResponseStatusException.class)

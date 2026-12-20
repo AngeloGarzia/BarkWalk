@@ -1,6 +1,6 @@
 // Agenda du jour pour l'encadrant.
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 
 interface TodayWalk {
@@ -52,6 +52,7 @@ interface TodayWalk {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .walker-page {

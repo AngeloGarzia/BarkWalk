@@ -7,6 +7,8 @@ import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StorageTx;
 import com.barkwalk.storage.StoredImage;
+import com.barkwalk.storage.WebImageDtos.DownloadedWebImage;
+import com.barkwalk.storage.WikimediaImageClient;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.domain.WalkPhoto;
 import com.barkwalk.walk.dto.WalkPhotoDtos.WalkPhotoResponse;
@@ -33,6 +35,7 @@ public class WalkPhotoService {
     private final WalkerProfileRepository walkerProfileRepository;
     private final StorageService storageService;
     private final PrivacyService privacyService;
+    private final WikimediaImageClient wikimediaImageClient;
 
     public WalkPhotoService(
             WalkRepository walkRepository,
@@ -40,13 +43,15 @@ public class WalkPhotoService {
             BookingRepository bookingRepository,
             WalkerProfileRepository walkerProfileRepository,
             StorageService storageService,
-            PrivacyService privacyService) {
+            PrivacyService privacyService,
+            WikimediaImageClient wikimediaImageClient) {
         this.walkRepository = walkRepository;
         this.walkPhotoRepository = walkPhotoRepository;
         this.bookingRepository = bookingRepository;
         this.walkerProfileRepository = walkerProfileRepository;
         this.storageService = storageService;
         this.privacyService = privacyService;
+        this.wikimediaImageClient = wikimediaImageClient;
     }
 
     @Transactional(readOnly = true)
@@ -60,9 +65,7 @@ public class WalkPhotoService {
 
     @Transactional
     public WalkPhotoResponse upload(Long walkId, String kindRaw, MultipartFile file, boolean consentConfirmed) {
-        if (!consentConfirmed) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Photo consent must be confirmed");
-        }
+        assertConsent(consentConfirmed);
         Walk walk = walkRepository
                 .findById(walkId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -70,24 +73,29 @@ public class WalkPhotoService {
         Long userId = SecurityUtils.currentUserId();
         assertCanUpload(walk, kind, userId);
 
-        long count = walkPhotoRepository.countByWalkIdAndKind(walkId, kind);
-        int max = KIND_PROMO.equals(kind) ? MAX_PROMO : MAX_GALLERY;
-        if (count >= max) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximum " + max + " photos for " + kind);
-        }
-
+        long count = assertQuota(walkId, kind);
         StoredImage stored = storageService.storeImage("walks/" + walkId + "/" + kind.toLowerCase(), file);
-        StorageTx.deleteOnRollback(storageService, stored.storageKey());
+        return persist(walkId, kind, userId, stored, count, null, true);
+    }
 
-        WalkPhoto photo = new WalkPhoto();
-        photo.setWalkId(walkId);
-        photo.setUploadedBy(userId);
-        photo.setStorageKey(stored.storageKey());
-        photo.setContentType(stored.contentType());
-        photo.setKind(kind);
-        photo.setSortOrder((short) count);
-        photo.setConsentConfirmed(true);
-        return toResponse(walkPhotoRepository.save(photo));
+    @Transactional
+    public WalkPhotoResponse importFromWeb(Long walkId, String kindRaw, String pageTitle, boolean consentConfirmed) {
+        assertConsent(consentConfirmed);
+        Walk walk = walkRepository
+                .findById(walkId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        String kind = normalizeKind(kindRaw);
+        if (!KIND_PROMO.equals(kind)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Import web réservé aux photos d'accroche");
+        }
+        Long userId = SecurityUtils.currentUserId();
+        assertCanUpload(walk, kind, userId);
+        long count = assertQuota(walkId, kind);
+
+        DownloadedWebImage downloaded = wikimediaImageClient.downloadForImport(pageTitle);
+        StoredImage stored = storageService.storeImageBytes(
+                "walks/" + walkId + "/" + kind.toLowerCase(), downloaded.bytes());
+        return persist(walkId, kind, userId, stored, count, downloaded.caption(), true);
     }
 
     @Transactional
@@ -149,6 +157,42 @@ public class WalkPhotoService {
 
     public long galleryCount(Long walkId) {
         return walkPhotoRepository.countByWalkIdAndKind(walkId, KIND_GALLERY);
+    }
+
+    private long assertQuota(Long walkId, String kind) {
+        long count = walkPhotoRepository.countByWalkIdAndKind(walkId, kind);
+        int max = KIND_PROMO.equals(kind) ? MAX_PROMO : MAX_GALLERY;
+        if (count >= max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximum " + max + " photos for " + kind);
+        }
+        return count;
+    }
+
+    private static void assertConsent(boolean consentConfirmed) {
+        if (!consentConfirmed) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Photo consent must be confirmed");
+        }
+    }
+
+    private WalkPhotoResponse persist(
+            Long walkId,
+            String kind,
+            Long userId,
+            StoredImage stored,
+            long count,
+            String caption,
+            boolean consentConfirmed) {
+        StorageTx.deleteOnRollback(storageService, stored.storageKey());
+        WalkPhoto photo = new WalkPhoto();
+        photo.setWalkId(walkId);
+        photo.setUploadedBy(userId);
+        photo.setStorageKey(stored.storageKey());
+        photo.setContentType(stored.contentType());
+        photo.setKind(kind);
+        photo.setSortOrder((short) count);
+        photo.setCaption(caption);
+        photo.setConsentConfirmed(consentConfirmed);
+        return toResponse(walkPhotoRepository.save(photo));
     }
 
     private void assertCanUpload(Walk walk, String kind, Long userId) {

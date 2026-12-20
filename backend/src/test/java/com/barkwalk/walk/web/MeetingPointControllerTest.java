@@ -40,4 +40,11 @@ class MeetingPointControllerTest {
         when(meetingPointService.create(request)).thenReturn(response);
         assertThat(meetingPointController.create(request)).isSameAs(response);
     }
+
+    // Retire un point de rendez-vous de la carte.
+    @Test
+    void delete_delegatesToService() {
+        meetingPointController.delete(9L);
+        verify(meetingPointService).deactivate(9L);
+    }
 }

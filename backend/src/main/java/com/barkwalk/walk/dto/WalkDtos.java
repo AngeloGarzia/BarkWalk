@@ -54,7 +54,12 @@ public final class WalkDtos {
             Map<String, Object> routeGeojson,
             boolean communityDisclaimerRequired,
             /** Pseudos / noms visibles uniquement pour admin, organisateur ou encadrant assigné ; sinon null. */
-            List<String> participantDisplayNames) {}
+            List<String> participantDisplayNames,
+            /** Chiens inscrits (avatar + nom) — visibles sur les tuiles pour tous. */
+            List<WalkParticipantDog> participantDogs) {}
+
+    /** Avatar sticker d’un chien participant à une balade (clé 01–20). */
+    public record WalkParticipantDog(Long dogId, String name, String avatarKey) {}
 
     public record WalkRecycleRequest(@NotNull Instant startsAt) {}
     public record WalkCreateRequest(

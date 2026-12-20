@@ -17,7 +17,8 @@ public class DogWalkCompatibilityService {
             "UNKNOWN", 0,
             "FRAGILE", 1,
             "AVERAGE", 2,
-            "GOOD", 3);
+            "GOOD", 3,
+            "EXCELLENT", 4);
 
     public DogWalkCompatibility evaluate(Walk walk, Dog dog) {
         // Catégorie 1/2 : uniquement sur balades dédiées (filtre admin).

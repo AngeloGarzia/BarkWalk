@@ -13,6 +13,8 @@ import com.barkwalk.common.PrivacyService;
 import com.barkwalk.common.Role;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StoredImage;
+import com.barkwalk.storage.WebImageDtos.DownloadedWebImage;
+import com.barkwalk.storage.WikimediaImageClient;
 import com.barkwalk.support.SecurityTestSupport;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.domain.WalkPhoto;
@@ -47,6 +49,8 @@ class WalkPhotoServiceTest {
     private StorageService storageService;
     @Mock
     private PrivacyService privacyService;
+    @Mock
+    private WikimediaImageClient wikimediaImageClient;
 
     @InjectMocks
     private WalkPhotoService walkPhotoService;
@@ -56,6 +60,7 @@ class WalkPhotoServiceTest {
         SecurityTestSupport.clear();
     }
 
+    // Refuse l'upload sans confirmation de consentement.
     @Test
     void upload_rejectsWithoutConsent() {
         SecurityTestSupport.authenticate(7L, "org@barkwalk.fr", Role.USER, Role.COMMUNITY_ORG);
@@ -112,6 +117,43 @@ class WalkPhotoServiceTest {
         assertThat(response.kind()).isEqualTo("PROMO");
         assertThat(response.url()).contains("promo");
         assertThat(response.uploaderDisplayName()).isEqualTo("Org");
+    }
+
+    // Importe une photo d'accroche depuis Wikimedia.
+    @Test
+    void importFromWeb_promo_success() {
+        SecurityTestSupport.authenticate(7L, "org@barkwalk.fr", Role.USER, Role.COMMUNITY_ORG);
+        Walk walk = walk(1L, 7L, "PUBLISHED");
+        when(walkRepository.findById(1L)).thenReturn(Optional.of(walk));
+        when(walkPhotoRepository.countByWalkIdAndKind(1L, "PROMO")).thenReturn(0L);
+        when(wikimediaImageClient.downloadForImport("File:Parc.jpg"))
+                .thenReturn(new DownloadedWebImage(
+                        new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}, "Parc · Wikimedia Commons"));
+        when(storageService.storeImageBytes(anyString(), any()))
+                .thenReturn(new StoredImage("walks/1/promo/web.jpg", "image/jpeg"));
+        when(storageService.publicMediaUrl("walks/1/promo/web.jpg")).thenReturn("/api/media/walks/1/promo/web.jpg");
+        when(privacyService.displayName(7L)).thenReturn("Org");
+        when(walkPhotoRepository.save(any(WalkPhoto.class))).thenAnswer(inv -> {
+            WalkPhoto p = inv.getArgument(0);
+            setId(p, 42L);
+            return p;
+        });
+
+        WalkPhotoResponse response = walkPhotoService.importFromWeb(1L, "PROMO", "File:Parc.jpg", true);
+        assertThat(response.id()).isEqualTo(42L);
+        assertThat(response.caption()).contains("Wikimedia");
+    }
+
+    // Refuse l'import web pour la galerie.
+    @Test
+    void importFromWeb_rejectsGallery() {
+        SecurityTestSupport.authenticate(7L, "org@barkwalk.fr", Role.USER, Role.COMMUNITY_ORG);
+        Walk walk = walk(1L, 7L, "COMPLETED");
+        when(walkRepository.findById(1L)).thenReturn(Optional.of(walk));
+
+        assertThatThrownBy(() -> walkPhotoService.importFromWeb(1L, "GALLERY", "File:Parc.jpg", true))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThatStatus((ResponseStatusException) ex, HttpStatus.BAD_REQUEST));
     }
 
     // Refuse si le quota promo est atteint.

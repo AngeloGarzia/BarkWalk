@@ -10,9 +10,11 @@ import {
   ViewChild,
   inject,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
+import { WebImageSearchModalComponent } from '../web-image-search-modal/web-image-search-modal.component';
 
 export interface PhotoItem {
   id: number;
@@ -23,6 +25,7 @@ export interface PhotoItem {
 @Component({
   selector: 'app-photo-uploader',
   standalone: true,
+  imports: [WebImageSearchModalComponent],
   template: `
     <div class="photos">
       <div class="photos-head">
@@ -73,10 +76,20 @@ export interface PhotoItem {
                 type="button"
                 class="pick camera"
                 (click)="openCamera()"
-                [disabled]="uploading() || cameraOpen() || !canUploadNow()"
+                [disabled]="uploading() || cameraOpen() || webSearchOpen() || !canUploadNow()"
               >
                 Caméra
               </button>
+              @if (webImportUrl) {
+                <button
+                  type="button"
+                  class="pick web"
+                  (click)="openWebSearch()"
+                  [disabled]="uploading() || cameraOpen() || webSearchOpen() || !canUploadNow()"
+                >
+                  Web
+                </button>
+              }
             </div>
             @if (uploading()) {
               <span class="hint">Envoi…</span>
@@ -86,6 +99,16 @@ export interface PhotoItem {
           </li>
         }
       </ul>
+
+      @if (webSearchOpen() && webImportUrl) {
+        <app-web-image-search-modal
+          [initialQuery]="webSearchQuery"
+          [importUrl]="webImportUrl"
+          [remaining]="max - photos().length"
+          (picked)="onWebPhoto($event)"
+          (closed)="webSearchOpen.set(false)"
+        />
+      }
 
       @if (cameraOpen()) {
         <div class="camera-overlay" role="dialog" aria-modal="true" aria-label="Prise de photo">
@@ -117,6 +140,7 @@ export interface PhotoItem {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .photos {
@@ -205,6 +229,10 @@ export interface PhotoItem {
       .pick.camera {
         background: var(--cta);
         color: var(--on-cta);
+      }
+      .pick.web {
+        background: var(--forest-deep, var(--forest));
+        color: var(--on-forest);
       }
       .pick.cancel {
         background: transparent;
@@ -319,6 +347,8 @@ export class PhotoUploaderComponent implements OnDestroy {
   @Input() deleteUrlBase?: string;
   @Input() title = 'Photos';
   @Input() max = 3;
+  @Input() webImportUrl?: string;
+  @Input() webSearchQuery = 'balade chien parc';
   @Input() requireConsent = false;
   @Input() reportable = false;
   @Input() set initialPhotos(value: PhotoItem[] | null | undefined) {
@@ -331,6 +361,7 @@ export class PhotoUploaderComponent implements OnDestroy {
   protected readonly uploading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly cameraOpen = signal(false);
+  protected readonly webSearchOpen = signal(false);
   protected readonly videoDevices = signal<MediaDeviceInfo[]>([]);
   protected readonly selectedDeviceId = signal<string>('');
   protected readonly consentConfirmed = signal(false);
@@ -361,6 +392,23 @@ export class PhotoUploaderComponent implements OnDestroy {
         next: () => this.error.set(null),
         error: () => this.error.set('Signalement impossible'),
       });
+  }
+
+  protected openWebSearch(): void {
+    if (!this.webImportUrl || this.uploading() || this.photos().length >= this.max || !this.canUploadNow()) {
+      return;
+    }
+    this.error.set(null);
+    this.webSearchOpen.set(true);
+  }
+
+  protected onWebPhoto(photo: PhotoItem): void {
+    const next = [...this.photos(), photo].sort((a, b) => a.sortOrder - b.sortOrder);
+    this.photos.set(next);
+    this.photosChange.emit(next);
+    if (next.length >= this.max) {
+      this.webSearchOpen.set(false);
+    }
   }
 
   protected async openCamera(): Promise<void> {

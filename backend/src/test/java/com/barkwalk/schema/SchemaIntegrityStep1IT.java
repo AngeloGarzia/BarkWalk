@@ -113,8 +113,15 @@ class SchemaIntegrityStep1IT {
         Long walkId = insertStaffWalk(8, new String[] {"SMALL", "MEDIUM"}, new String[] {"LOW", "MEDIUM"});
         assertThat(walkId).isPositive();
 
-        String[] sizes = jdbc.queryForObject(
-                "SELECT accepted_sizes FROM walks WHERE id = ?", String[].class, walkId);
+        String[] sizes = jdbc.query(
+                "SELECT accepted_sizes FROM walks WHERE id = ?",
+                rs -> {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    return (String[]) rs.getArray(1).getArray();
+                },
+                walkId);
         assertThat(sizes).containsExactly("SMALL", "MEDIUM");
     }
 
@@ -135,13 +142,13 @@ class SchemaIntegrityStep1IT {
     }
 
     @Test
-    void communityWalk_capacityAboveEight_isRejected() {
+    void communityWalk_capacityAboveSecurityBound_isRejected() {
         assertThatThrownBy(() -> jdbc.update(
                         """
                         INSERT INTO walks (
                             city_id, meeting_point_id, walk_type, title, starts_at, duration_minutes,
                             capacity, price_cents, organizer_user_id, status, accepted_sizes, accepted_energy)
-                        VALUES (?, ?, 'COMMUNITY', 'Too big', ?, 45, 9, 0, ?, 'PUBLISHED',
+                        VALUES (?, ?, 'COMMUNITY', 'Too big', ?, 45, 101, 0, ?, 'PUBLISHED',
                                 ARRAY['SMALL']::text[], ARRAY['LOW']::text[])
                         """,
                         cityId,
@@ -169,7 +176,7 @@ class SchemaIntegrityStep1IT {
 
     @Test
     void invalidAcceptedSize_isRejected() {
-        assertThatThrownBy(() -> insertStaffWalk(6, new String[] {"TINY"}, new String[] {"LOW"}))
+        assertThatThrownBy(() -> insertStaffWalk(6, new String[] {"HUGE"}, new String[] {"LOW"}))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -213,7 +220,8 @@ class SchemaIntegrityStep1IT {
 
     @Test
     void review_validRating_isAccepted() {
-        Long walkId = insertStaffWalk(6, new String[] {"LARGE"}, new String[] {"HIGH"});
+        Long walkId = insertStaffWalk(
+                6, new String[] {"LARGE"}, new String[] {"HIGH"}, Instant.now().minus(1, ChronoUnit.DAYS));
         Integer rating = jdbc.queryForObject(
                 """
                 INSERT INTO reviews (walk_id, author_id, target_user_id, rating, comment)
@@ -275,6 +283,10 @@ class SchemaIntegrityStep1IT {
     }
 
     private Long insertStaffWalk(int capacity, String[] sizes, String[] energy) {
+        return insertStaffWalk(capacity, sizes, energy, Instant.now().plus(3, ChronoUnit.DAYS));
+    }
+
+    private Long insertStaffWalk(int capacity, String[] sizes, String[] energy, Instant startsAt) {
         return jdbc.queryForObject(
                 """
                 INSERT INTO walks (
@@ -287,7 +299,7 @@ class SchemaIntegrityStep1IT {
                 cityId,
                 meetingPointId,
                 "Walk " + UUID.randomUUID(),
-                Timestamp.from(Instant.now().plus(3, ChronoUnit.DAYS)),
+                Timestamp.from(startsAt),
                 capacity,
                 walkerProfileId,
                 sizes,

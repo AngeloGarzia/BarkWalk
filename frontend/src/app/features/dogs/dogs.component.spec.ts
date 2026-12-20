@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of } from 'rxjs';
 import { DogsComponent } from './dogs.component';
@@ -15,7 +15,7 @@ describe('DogsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DogsComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: BreedService, useValue: breedStub },
       ],
@@ -32,8 +32,10 @@ describe('DogsComponent', () => {
   it('sizeLabel() retourne les libellés des tailles.', () => {
     const fixture = TestBed.createComponent(DogsComponent);
     const comp = fixture.componentInstance as any;
+    expect(comp.sizeLabel('TINY')).toBe('Très petit');
     expect(comp.sizeLabel('SMALL')).toBe('Petit');
     expect(comp.sizeLabel('MEDIUM')).toBe('Moyen');
     expect(comp.sizeLabel('LARGE')).toBe('Grand');
+    expect(comp.sizeLabel('GIANT')).toBe('Très grand');
   });
 });

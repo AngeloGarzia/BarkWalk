@@ -174,6 +174,10 @@ public class Booking {
         return createdAt;
     }
 
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
+    }
+
     public Instant getPaymentExpiresAt() {
         return paymentExpiresAt;
     }

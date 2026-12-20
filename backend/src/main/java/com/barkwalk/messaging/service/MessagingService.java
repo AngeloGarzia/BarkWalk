@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -85,16 +86,27 @@ public class MessagingService {
     @Transactional(readOnly = true)
     public List<ConversationResponse> mine() {
         Long userId = SecurityUtils.currentUserId();
+        // Admin : vue modération = tous les fils (DM + balades).
+        if (isAdmin()) {
+            return adminListAllConversations();
+        }
         List<ConversationResponse> result = new ArrayList<>();
         for (ConversationMember m : memberRepository.findByUserId(userId)) {
             conversationRepository.findById(m.getConversationId()).ifPresent(c -> result.add(toConversation(c, userId)));
         }
-        result.sort((a, b) -> {
-            Instant aa = a.lastMessageAt() != null ? a.lastMessageAt() : a.createdAt();
-            Instant bb = b.lastMessageAt() != null ? b.lastMessageAt() : b.createdAt();
-            return bb.compareTo(aa);
-        });
-        return result;
+        return sortConversations(result);
+    }
+
+    /** Liste toutes les conversations pour modération admin. */
+    @Transactional(readOnly = true)
+    public List<ConversationResponse> adminListAllConversations() {
+        assertAdmin();
+        Long adminId = SecurityUtils.currentUserId();
+        List<ConversationResponse> result = new ArrayList<>();
+        for (Conversation c : conversationRepository.findAll()) {
+            result.add(toConversation(c, adminId));
+        }
+        return sortConversations(result);
     }
 
     @Transactional
@@ -204,7 +216,7 @@ public class MessagingService {
 
     @Transactional(readOnly = true)
     public List<MessageResponse> messages(Long conversationId) {
-        ensureMember(conversationId);
+        ensureMemberOrAdmin(conversationId);
         return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId).stream()
                 .map(this::toMessage)
                 .toList();
@@ -261,6 +273,13 @@ public class MessagingService {
     @Transactional
     public ConversationResponse markRead(Long conversationId) {
         Long me = SecurityUtils.currentUserId();
+        Conversation conversation = conversationRepository
+                .findById(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        // Admin hors fil : lecture seule, pas de marquage lu.
+        if (isAdmin() && !isConversationMember(conversationId, me)) {
+            return toConversation(conversation, me);
+        }
         ensureMember(conversationId);
         ConversationMember self = memberRepository
                 .findByConversationIdAndUserId(conversationId, me)
@@ -268,9 +287,6 @@ public class MessagingService {
         self.setLastReadAt(Instant.now());
         self.setUpdatedAt(Instant.now());
         memberRepository.save(self);
-        Conversation conversation = conversationRepository
-                .findById(conversationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return toConversation(conversation, me);
     }
 
@@ -293,12 +309,28 @@ public class MessagingService {
         auditService.log(me, "MSG_BLOCK", "USER", userId, null);
     }
 
-    /** Accès admin aux messages uniquement dans le cadre d'un signalement (audit). */
+    /** Accès admin à n'importe quel fil (modération). */
+    @Transactional
+    public List<MessageResponse> adminReadConversation(Long conversationId) {
+        assertAdmin();
+        if (!conversationRepository.existsById(conversationId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found");
+        }
+        auditService.log(
+                SecurityUtils.currentUserId(),
+                "MSG_ADMIN_READ",
+                "CONVERSATION",
+                conversationId,
+                "moderation");
+        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId).stream()
+                .map(this::toMessage)
+                .toList();
+    }
+
+    /** Accès admin lié à un signalement (audit avec reportId). */
     @Transactional(readOnly = true)
     public List<MessageResponse> adminReadForReport(Long conversationId, Long reportId) {
-        if (!SecurityUtils.currentUser().getRoles().contains(Role.ADMIN)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
+        assertAdmin();
         if (reportId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "reportId required");
         }
@@ -308,7 +340,6 @@ public class MessagingService {
         if (!conversationRepository.existsById(conversationId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found");
         }
-        // Le signalement doit viser cette conversation (ou un message / membre du fil).
         boolean okTarget = "CONVERSATION".equalsIgnoreCase(report.getTargetType())
                 && conversationId.equals(report.getTargetId());
         if (!okTarget) {
@@ -442,9 +473,39 @@ public class MessagingService {
     }
 
     private void ensureMember(Long conversationId) {
-        if (!memberRepository.existsByConversationIdAndUserId(conversationId, SecurityUtils.currentUserId())) {
+        if (!isConversationMember(conversationId, SecurityUtils.currentUserId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
+    }
+
+    private void ensureMemberOrAdmin(Long conversationId) {
+        if (isAdmin()) {
+            return;
+        }
+        ensureMember(conversationId);
+    }
+
+    private boolean isConversationMember(Long conversationId, Long userId) {
+        return memberRepository.existsByConversationIdAndUserId(conversationId, userId);
+    }
+
+    private boolean isAdmin() {
+        return SecurityUtils.currentUser().getRoles().contains(Role.ADMIN);
+    }
+
+    private void assertAdmin() {
+        if (!isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private static List<ConversationResponse> sortConversations(List<ConversationResponse> result) {
+        result.sort((a, b) -> {
+            Instant aa = a.lastMessageAt() != null ? a.lastMessageAt() : a.createdAt();
+            Instant bb = b.lastMessageAt() != null ? b.lastMessageAt() : b.createdAt();
+            return bb.compareTo(aa);
+        });
+        return result;
     }
 
     private String normalizeType(String type) {
@@ -475,23 +536,42 @@ public class MessagingService {
             case "WALK" -> walkId == null
                     ? "Balade"
                     : walkRepository.findById(walkId).map(Walk::getTitle).orElse("Balade");
-            case "DIRECT" -> memberSummaries.stream()
-                    .filter(m -> !m.userId().equals(viewerId))
-                    .map(MemberSummary::displayName)
-                    .findFirst()
-                    .orElse("Message privé");
+            case "DIRECT" -> {
+                boolean viewerInThread = memberSummaries.stream().anyMatch(m -> m.userId().equals(viewerId));
+                if (!viewerInThread) {
+                    // Vue admin : afficher les deux participants.
+                    yield memberSummaries.stream()
+                            .map(MemberSummary::displayName)
+                            .reduce((left, right) -> left + " · " + right)
+                            .orElse("Message privé");
+                }
+                yield memberSummaries.stream()
+                        .filter(m -> !Objects.equals(m.userId(), viewerId))
+                        .map(MemberSummary::displayName)
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse("Message privé");
+            }
             case "SUPPORT" -> "Support";
             case "MODERATION" -> "Modération";
             default -> "Conversation";
         };
 
         Message last = messageRepository.findFirstByConversationIdOrderByCreatedAtDesc(c.getId()).orElse(null);
+        boolean viewerInThread = members.stream().anyMatch(m -> Objects.equals(m.getUserId(), viewerId));
+        // findFirst sur un Instant null plante (NPE) : d'abord le membre, puis lastReadAt.
         Instant lastRead = members.stream()
-                .filter(m -> m.getUserId().equals(viewerId))
-                .map(ConversationMember::getLastReadAt)
+                .filter(m -> Objects.equals(m.getUserId(), viewerId))
                 .findFirst()
+                .map(ConversationMember::getLastReadAt)
                 .orElse(null);
-        int unread = (int) messageRepository.countUnread(c.getId(), lastRead);
+        int unread = 0;
+        if (viewerInThread) {
+            // Évite le paramètre NULL Postgres (type indéterminé) de l'ancienne requête JPQL.
+            unread = lastRead == null
+                    ? (int) messageRepository.countByConversationId(c.getId())
+                    : (int) messageRepository.countByConversationIdAndCreatedAtAfter(c.getId(), lastRead);
+        }
 
         return new ConversationResponse(
                 c.getId(),

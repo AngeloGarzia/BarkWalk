@@ -1,28 +1,33 @@
-// Thème Bark & Walk — POC mobile (vert forêt, crème, orange CTA).
+// Thème Bark & Walk — aligné sur le mockup (sauge, header forêt, CTA orange).
 @import 'maplibre-gl/dist/maplibre-gl.css';
 
 :root {
-  /* Surfaces */
-  --bg: #f7f5ef;
+  /* Surfaces — sauge du mockup */
+  --bg: #ddebd6;
+  --bg-deep: #d3e4cc;
   --surface: #ffffff;
-  --surface-soft: #eef3ea;
-  --surface-warm: #f3ebe0;
+  --surface-soft: #e3ebe0;
+  --surface-warm: #ffe9cc;
 
   /* Brand */
-  --forest: #2f5d32;
-  --forest-deep: #1f3d22;
-  --forest-soft: #dfeadf;
-  --cta: #e8872a;
-  --cta-hover: #d47820;
+  --forest: #2d6133;
+  --forest-deep: #1c3a22;
+  --forest-mid: #2d6133;
+  --forest-pill: #4b7750;
+  --forest-soft: #d5e4d6;
+  --cta: #f28a1e;
+  --cta-hover: #de7618;
+  --logo-cream: #f7f1e3;
+  --logo-amp: #f2871b;
   --warn: #c47a2a;
   --danger: #b42318;
 
   /* Text */
-  --ink: #1a1f1a;
-  --muted: #6b7369;
-  --line: #e4e0d6;
-  --on-forest: #f7f5ef;
-  --on-cta: #ffffff;
+  --ink: #182018;
+  --muted: #667066;
+  --line: #d5ddd3;
+  --on-forest: #f7f1e3;
+  --on-cta: #1c3a22;
 
   /* Legacy aliases (composants existants) */
   --accent: var(--forest);
@@ -30,14 +35,14 @@
   --font-body: 'DM Sans', 'Segoe UI', sans-serif;
 
   /* Shape / elevation */
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(31, 61, 34, 0.06);
-  --shadow-md: 0 8px 24px rgba(31, 61, 34, 0.08);
-  --nav-h: 4.25rem;
-  --header-h: 3.5rem;
+  --shadow-sm: 0 2px 8px rgba(28, 58, 34, 0.06);
+  --shadow-md: 0 10px 28px rgba(28, 58, 34, 0.12);
+  --nav-h: 4.35rem;
+  --header-h: 3.6rem;
 }
 
 *,
@@ -74,12 +79,18 @@ textarea {
 
 h1,
 h2,
-h3,
-.brand-wordmark {
+h3 {
   font-family: var(--font-display);
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--forest-deep);
+}
+
+.brand-wordmark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--logo-cream);
 }
 
 .muted {
@@ -108,17 +119,18 @@ h3,
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  min-height: 2.75rem;
-  padding: 0.7rem 1.25rem;
+  min-height: 2.85rem;
+  padding: 0.75rem 1.35rem;
   border: none;
   border-radius: var(--radius-pill);
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 800;
   font-size: 0.95rem;
   cursor: pointer;
   transition:
     transform 0.18s ease,
     background 0.15s ease,
+    box-shadow 0.15s ease,
     opacity 0.15s ease;
 }
 
@@ -129,7 +141,7 @@ h3,
 .bw-btn-primary {
   background: var(--cta);
   color: var(--on-cta);
-  box-shadow: 0 6px 16px rgba(232, 135, 42, 0.28);
+  box-shadow: 0 8px 20px rgba(242, 138, 30, 0.28);
 }
 
 .bw-btn-primary:hover {
@@ -144,73 +156,102 @@ h3,
 .bw-btn-ghost {
   background: transparent;
   color: var(--forest);
-  border: 1.5px solid var(--forest-soft);
+  border: 1.5px solid color-mix(in srgb, var(--forest) 22%, var(--line));
 }
 
 .bw-btn-ghost:hover {
   background: var(--forest-soft);
 }
 
-/* Badges / pills */
+/* Badges / pills — pastilles type mockup */
 .bw-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.28rem 0.7rem;
+  gap: 0.3rem;
+  padding: 0.32rem 0.78rem;
   border-radius: var(--radius-pill);
-  font-size: 0.75rem;
-  font-weight: 600;
+  border: 1px solid transparent;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   line-height: 1.2;
   white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(28, 58, 34, 0.04);
 }
 
 .bw-pill-member {
-  background: var(--forest-soft);
+  background: color-mix(in srgb, var(--forest) 12%, #fff);
+  border-color: color-mix(in srgb, var(--forest) 18%, transparent);
   color: var(--forest-deep);
 }
 
 .bw-pill-guided {
-  background: #e4efe3;
-  color: var(--forest);
+  background: #e7f3e8;
+  border-color: #b7d4bb;
+  color: #1f6b35;
 }
 
 .bw-pill-community {
-  background: #f7e8d8;
+  background: #fff0e2;
+  border-color: #efc9a0;
   color: #9a5b1a;
 }
 
 .bw-pill-soft {
   background: var(--surface-warm);
+  border-color: #e4d5c4;
   color: #7a6550;
 }
 
 .bw-pill-warn {
-  background: #f3d9b8;
+  background: #f7e3c6;
+  border-color: #e5bf86;
   color: var(--warn);
 }
 
 .bw-pill-urgent {
-  background: #f0a04b;
+  background: var(--cta);
+  border-color: color-mix(in srgb, var(--cta) 70%, #a85a10);
   color: #fff;
-  font-weight: 700;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(240, 138, 40, 0.28);
 }
 
-/* Cartes interaction */
+/* Tags génériques (tuiles balades) */
+.bw-tag,
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: color-mix(in srgb, var(--forest) 10%, #fff);
+  border: 1px solid color-mix(in srgb, var(--forest) 16%, transparent);
+  border-radius: var(--radius-pill);
+  padding: 0.22rem 0.68rem;
+  font-size: 0.72rem;
+  color: var(--forest-deep);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Cartes / tuiles */
 .bw-card {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
-  padding: 1rem 1.05rem;
+  padding: 1.05rem 1.15rem;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .bw-card-hero {
-  background: linear-gradient(160deg, #356a38 0%, var(--forest-deep) 100%);
-  color: var(--on-forest);
+  background: var(--surface);
+  color: var(--ink);
   border: none;
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  padding: 1.15rem 1.2rem;
+  box-shadow: 0 12px 28px rgba(28, 58, 34, 0.1);
+  padding: 1.25rem 1.3rem;
 }
 
 .bw-search {
@@ -218,10 +259,10 @@ h3,
   align-items: center;
   gap: 0.65rem;
   width: 100%;
-  min-height: 2.85rem;
-  padding: 0.55rem 1rem;
+  min-height: 2.9rem;
+  padding: 0.55rem 1.05rem;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-sm);
   color: var(--muted);
@@ -238,5 +279,5 @@ h3,
 }
 
 .bw-search input::placeholder {
-  color: #9aa397;
+  color: #8f988c;
 }

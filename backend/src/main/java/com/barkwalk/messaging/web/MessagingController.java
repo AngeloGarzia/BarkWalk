@@ -56,6 +56,16 @@ public class MessagingController {
         messagingService.block(userId);
     }
 
+    @GetMapping("/admin/conversations")
+    public List<ConversationResponse> adminList() {
+        return messagingService.adminListAllConversations();
+    }
+
+    @GetMapping("/admin/conversations/{id}/messages")
+    public List<MessageResponse> adminMessages(@PathVariable Long id) {
+        return messagingService.adminReadConversation(id);
+    }
+
     @GetMapping("/admin/conversations/{id}")
     public List<MessageResponse> adminRead(@PathVariable Long id, @RequestParam Long reportId) {
         return messagingService.adminReadForReport(id, reportId);

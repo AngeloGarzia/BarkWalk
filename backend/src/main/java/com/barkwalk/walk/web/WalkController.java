@@ -5,6 +5,7 @@ import com.barkwalk.walk.dto.WalkDtos.WalkRecycleRequest;
 import com.barkwalk.walk.dto.WalkDtos.WalkResponse;
 import com.barkwalk.walk.dto.WalkDtos.WalkUpdateRequest;
 import com.barkwalk.walk.dto.WalkParticipantDtos.ParticipantsResponse;
+import com.barkwalk.storage.WebImageDtos.ImportWebPhotoRequest;
 import com.barkwalk.walk.dto.WalkPhotoDtos.WalkHistoryResponse;
 import com.barkwalk.walk.dto.WalkPhotoDtos.WalkPhotoResponse;
 import com.barkwalk.walk.service.WalkPhotoService;
@@ -86,6 +87,15 @@ public class WalkController {
             @RequestParam(defaultValue = "false") boolean consentConfirmed,
             @RequestPart("file") MultipartFile file) {
         return walkPhotoService.upload(id, kind, file, consentConfirmed);
+    }
+
+    @PostMapping("/{id}/photos/from-web")
+    @ResponseStatus(HttpStatus.CREATED)
+    public WalkPhotoResponse importPhotoFromWeb(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "PROMO") String kind,
+            @Valid @RequestBody ImportWebPhotoRequest request) {
+        return walkPhotoService.importFromWeb(id, kind, request.pageTitle(), request.consentConfirmed());
     }
 
     @DeleteMapping("/{id}/photos/{photoId}")

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.barkwalk.storage.WebImageDtos.ImportWebPhotoRequest;
 import com.barkwalk.walk.dto.WalkDtos.WalkResponse;
 import com.barkwalk.walk.dto.WalkParticipantDtos.ParticipantsResponse;
+import com.barkwalk.walk.dto.WalkPhotoDtos.WalkPhotoResponse;
 import com.barkwalk.walk.service.WalkPhotoService;
 import com.barkwalk.walk.service.WalkService;
 import java.util.List;
@@ -71,5 +73,15 @@ class WalkControllerTest {
         when(walkPhotoService.list(7L, "PROMO")).thenReturn(List.of());
         assertThat(walkController.photos(7L, "PROMO")).isEmpty();
         verify(walkPhotoService).list(7L, "PROMO");
+    }
+
+    // Import d'une photo d'accroche depuis le web.
+    @Test
+    void importPhotoFromWeb_delegatesToPhotoService() {
+        WalkPhotoResponse response = org.mockito.Mockito.mock(WalkPhotoResponse.class);
+        when(walkPhotoService.importFromWeb(7L, "PROMO", "File:Parc.jpg", true)).thenReturn(response);
+        assertThat(walkController.importPhotoFromWeb(7L, "PROMO", new ImportWebPhotoRequest("File:Parc.jpg", true)))
+                .isSameAs(response);
+        verify(walkPhotoService).importFromWeb(7L, "PROMO", "File:Parc.jpg", true);
     }
 }

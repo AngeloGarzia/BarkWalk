@@ -61,6 +61,13 @@ class StorageServiceTest {
     }
 
     @Test
+    void storeImageBytes_detectsJpeg() throws Exception {
+        StoredImage stored = storageService.storeImageBytes("walks/1/promo", jpegBytes(8, 8));
+        assertThat(stored.contentType()).isEqualTo("image/jpeg");
+        assertThat(tempDir.resolve(stored.storageKey())).exists();
+    }
+
+    @Test
     void storeImage_stripsGpsExifFromJpeg() throws Exception {
         byte[] withGps = jpegWithGpsExif(jpegBytes(12, 10));
         assertThat(indexOf(withGps, "GPS".getBytes(StandardCharsets.US_ASCII))).isGreaterThanOrEqualTo(0);

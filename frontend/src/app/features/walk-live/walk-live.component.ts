@@ -10,6 +10,7 @@ import {
   afterNextRender,
   inject,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -159,7 +160,7 @@ interface LiveWalk {
             <p class="done">
               Balade terminée
               @if (w.completedAt) {
-                · {{ w.completedAt | date: 'short' }}
+                · {{ w.completedAt | date: 'EEEE d MMM · HH:mm' }}
               }
             </p>
             <a routerLink="/profile" class="btn-ghost">Retour au profil</a>
@@ -183,6 +184,7 @@ interface LiveWalk {
       }
     </section>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .live-page {

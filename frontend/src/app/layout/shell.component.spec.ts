@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { signal } from '@angular/core';
 import { ShellComponent } from './shell.component';
 import { AuthService } from '../core/auth.service';
@@ -39,7 +39,7 @@ describe('ShellComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ShellComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'login', children: [] }]),
         { provide: AuthService, useValue: authStub },
         { provide: AttendanceReminderService, useValue: attendanceStub },
       ],
@@ -61,13 +61,23 @@ describe('ShellComponent', () => {
   });
 
   // Logo global : lien vers l’accueil.
-  it('Affiche le logo Bark & Walk vers l’accueil.', () => {
+  it('Affiche le logo Bark & Walk vers l’accueil.', async () => {
     const fixture = TestBed.createComponent(ShellComponent);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/login');
     fixture.detectChanges();
     const brand = fixture.nativeElement.querySelector('a.brand');
     expect(brand).not.toBeNull();
     expect(brand.getAttribute('href')).toBe('/');
     expect(brand.textContent).toContain('BARK');
+    expect(brand.textContent).toContain('WALK');
+  });
+
+  // Pas de retour sur l’accueil (route initiale).
+  it('Masque le bouton Retour sur l’accueil.', () => {
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('button.back-btn')).toBeNull();
   });
 
   // Pied de page : liens vers les trois pages légales publiques.

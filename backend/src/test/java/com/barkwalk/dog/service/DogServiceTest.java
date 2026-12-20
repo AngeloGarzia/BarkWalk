@@ -139,7 +139,8 @@ class DogServiceTest {
                 "GOOD",
                 "LOW",
                 null,
-                null);
+                null,
+                "01");
 
         var response = dogService.update(5L, changed);
 
@@ -183,7 +184,8 @@ class DogServiceTest {
                 "GOOD",
                 "LOW",
                 "Calme en laisse", // notes libres
-                null);
+                null,
+                "01");
 
         var response = dogService.update(5L, freeOnly);
 
@@ -461,7 +463,8 @@ class DogServiceTest {
                 "GOOD",
                 "LOW",
                 null,
-                null);
+                null,
+                "01");
     }
 
     private static Dog ownedDog(long id, long ownerId) {

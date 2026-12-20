@@ -8,6 +8,7 @@ import com.barkwalk.booking.repository.WaitlistEntryRepository;
 import com.barkwalk.common.PrivacyService;
 import com.barkwalk.common.Role;
 import com.barkwalk.common.SecurityUtils;
+import com.barkwalk.dog.domain.Dog;
 import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.review.repository.WalkRatingRepository;
 import com.barkwalk.user.domain.Profile;
@@ -21,6 +22,7 @@ import com.barkwalk.walk.repository.WalkRepository;
 import com.barkwalk.messaging.service.MessagingService;
 import com.barkwalk.review.domain.WalkRating;
 import com.barkwalk.walk.dto.WalkDtos.WalkCreateRequest;
+import com.barkwalk.walk.dto.WalkDtos.WalkParticipantDog;
 import com.barkwalk.walk.dto.WalkDtos.WalkRecycleRequest;
 import com.barkwalk.walk.dto.WalkDtos.WalkResponse;
 import com.barkwalk.walk.dto.WalkDtos.WalkUpdateRequest;
@@ -134,9 +136,7 @@ public class WalkService {
         assertCreatePayload(request);
         assertCanPublishWalkType(request.walkType(), request.walkerId());
 
-        if (!meetingPointRepository.existsById(request.meetingPointId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point not found");
-        }
+        requireActiveMeetingPoint(request.meetingPointId());
 
         // R11 : communautaire plafonnée par configuration ; encadrée = capacité choisie par admin/indépendant.
         assertCapacityAllowed(request.walkType(), request.capacity());
@@ -188,10 +188,12 @@ public class WalkService {
 
         requireCreatorOrAdmin(walk);
 
-        if (!meetingPointRepository.existsById(request.meetingPointId())) {
+        MeetingPoint meetingPoint = meetingPointRepository.findById(request.meetingPointId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point not found"));
+        // Un point déjà lié à la balade reste utilisable même s'il a été retiré de la carte.
+        if (!meetingPoint.isActive() && !request.meetingPointId().equals(walk.getMeetingPointId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point not found");
         }
-        MeetingPoint meetingPoint = meetingPointRepository.findById(request.meetingPointId()).orElseThrow();
         if (!meetingPoint.getCityId().equals(walk.getCityId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point must belong to the walk city");
         }
@@ -375,16 +377,25 @@ public class WalkService {
     }
 
     /**
-     * Agenda admin / organisateur : toutes les balades (passées et à venir), sans filtre statut.
+     * Agenda : admin = toutes les balades ; organisateur / encadrant = uniquement les siennes
+     * (évite d’afficher des balades annulées / archivées d’autrui, inaccessibles en détail).
      */
     @Transactional(readOnly = true)
     public List<WalkResponse> calendarOverview() {
         var roles = SecurityUtils.currentUser().getRoles();
-        boolean allowed = roles.contains(Role.ADMIN) || roles.contains(Role.COMMUNITY_ORG);
-        if (!allowed) {
+        boolean admin = roles.contains(Role.ADMIN);
+        boolean organizerOrWalker = roles.contains(Role.COMMUNITY_ORG)
+                || roles.contains(Role.WALKER_STAFF)
+                || roles.contains(Role.WALKER_INDEP);
+        if (!admin && !organizerOrWalker) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Calendar reserved to admin and organizers");
         }
-        return walkRepository.findAdminOverview(null, null).stream().map(this::toResponse).toList();
+        if (admin) {
+            return walkRepository.findAdminOverview(null, null).stream().map(this::toResponse).toList();
+        }
+        Long userId = SecurityUtils.currentUserId();
+        Long walkerId = walkerProfileRepository.findByUserId(userId).map(WalkerProfile::getId).orElse(null);
+        return walkRepository.findMine(userId, walkerId).stream().map(this::toResponse).toList();
     }
 
     private static String normalizeAdminStatusFilter(String status) {
@@ -575,6 +586,41 @@ public class WalkService {
         return List.copyOf(names);
     }
 
+    /** Avatars stickers des chiens inscrits — publics sur les tuiles. */
+    private List<WalkParticipantDog> participantDogs(Walk walk) {
+        if (walk.getId() == null) {
+            return List.of();
+        }
+        LinkedHashSet<Long> dogIds = new LinkedHashSet<>();
+        for (Booking booking : bookingRepository.findByWalkId(walk.getId())) {
+            if (!List.of("CONFIRMED", "PENDING_PAYMENT", "COMPLETED").contains(booking.getStatus())) {
+                continue;
+            }
+            if (booking.getDogId() != null) {
+                dogIds.add(booking.getDogId());
+            }
+        }
+        if (dogIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Dog> dogs = new LinkedHashMap<>();
+        for (Dog dog : dogRepository.findAllById(dogIds)) {
+            dogs.put(dog.getId(), dog);
+        }
+        List<WalkParticipantDog> out = new ArrayList<>();
+        for (Long dogId : dogIds) {
+            Dog dog = dogs.get(dogId);
+            String name = dog != null && dog.getName() != null && !dog.getName().isBlank()
+                    ? dog.getName()
+                    : "Chien";
+            String key = dog != null && dog.getAvatarKey() != null && !dog.getAvatarKey().isBlank()
+                    ? dog.getAvatarKey()
+                    : "01";
+            out.add(new WalkParticipantDog(dogId, name, key));
+        }
+        return out;
+    }
+
     private boolean canListParticipants(Walk walk, Long viewerId) {
         var principal = SecurityUtils.currentUser();
         if (principal.getRoles().contains(Role.ADMIN)) {
@@ -604,12 +650,16 @@ public class WalkService {
         }
     }
 
-    /** Visibilité publique : publiée non archivée ; brouillon / privée = staff ou créateur. */
+    /**
+     * Visibilité détail : publiée / en cours / terminée (non archivée) pour tous ;
+     * brouillon, annulée ou archivée = admin, créateur ou encadrant assigné uniquement.
+     */
     private void assertWalkVisible(Walk walk) {
-        boolean publishedVisible = "PUBLISHED".equals(walk.getStatus())
-                || "IN_PROGRESS".equals(walk.getStatus())
-                || "COMPLETED".equals(walk.getStatus());
-        if (publishedVisible && walk.getArchivedAt() == null) {
+        boolean catalogVisible = ("PUBLISHED".equals(walk.getStatus())
+                        || "IN_PROGRESS".equals(walk.getStatus())
+                        || "COMPLETED".equals(walk.getStatus()))
+                && walk.getArchivedAt() == null;
+        if (catalogVisible) {
             return;
         }
         if (canSeeInternalWalkData() || isWalkStaffOrCreator(walk)) {
@@ -716,6 +766,14 @@ public class WalkService {
         return walkerProfileRepository.findByUserId(principal.getId()).map(WalkerProfile::getId).orElse(null);
     }
 
+    private void requireActiveMeetingPoint(Long meetingPointId) {
+        MeetingPoint meetingPoint = meetingPointRepository.findById(meetingPointId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point not found"));
+        if (!meetingPoint.isActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting point not found");
+        }
+    }
+
     // Valide un GeoJSON LineString optionnel (2–50 points [lng, lat]).
     Map<String, Object> normalizeRouteGeojson(Map<String, Object> root) {
         if (root == null || root.isEmpty()) {
@@ -811,7 +869,8 @@ public class WalkService {
                 walk.getRouteHint(),
                 walk.getRouteGeojson(),
                 walk.isCommunityDisclaimerRequired(),
-                participantDisplayNamesIfAllowed(walk));
+                participantDisplayNamesIfAllowed(walk),
+                participantDogs(walk));
     }
 
     private String organizerDisplayName(Walk walk) {

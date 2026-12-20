@@ -122,12 +122,16 @@ export function roleLabel(role: string | null | undefined): string {
 
 export function sizeLabel(size: string | null | undefined): string {
   switch ((size || '').toUpperCase()) {
+    case 'TINY':
+      return 'Très petit';
     case 'SMALL':
       return 'Petit';
     case 'MEDIUM':
       return 'Moyen';
     case 'LARGE':
       return 'Grand';
+    case 'GIANT':
+      return 'Très grand';
     default:
       return size?.trim() || '—';
   }
@@ -135,12 +139,33 @@ export function sizeLabel(size: string | null | undefined): string {
 
 export function energyLabel(level: string | null | undefined): string {
   switch ((level || '').toUpperCase()) {
+    case 'VERY_LOW':
+      return 'Très basse';
     case 'LOW':
       return 'Basse';
     case 'MEDIUM':
       return 'Moyenne';
     case 'HIGH':
       return 'Haute';
+    case 'VERY_HIGH':
+      return 'Très haute';
+    default:
+      return level?.trim() || '—';
+  }
+}
+
+export function sociabilityLabel(level: string | null | undefined): string {
+  switch ((level || '').toUpperCase()) {
+    case 'EXCELLENT':
+      return 'Excellente';
+    case 'GOOD':
+      return 'Bonne';
+    case 'AVERAGE':
+      return 'Moyenne';
+    case 'FRAGILE':
+      return 'Fragile';
+    case 'UNKNOWN':
+      return 'Inconnue';
     default:
       return level?.trim() || '—';
   }

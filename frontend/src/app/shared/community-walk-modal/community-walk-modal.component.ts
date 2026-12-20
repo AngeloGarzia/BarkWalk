@@ -1,5 +1,5 @@
 // Modale création / édition de balade communautaire.
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject, signal } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { City } from '../city.service';
@@ -27,6 +27,8 @@ export interface CommunityWalkEditModel {
   title: string;
   description?: string | null;
   meetingPointId: number;
+  meetingPointName?: string | null;
+  meetingPointAddress?: string | null;
   lat?: number | null;
   lng?: number | null;
   startsAt: string;
@@ -52,15 +54,19 @@ interface MeetingPointOption {
 }
 
 const SIZE_OPTIONS = [
+  { value: 'TINY', label: 'Très petit' },
   { value: 'SMALL', label: 'Petit' },
   { value: 'MEDIUM', label: 'Moyen' },
   { value: 'LARGE', label: 'Grand' },
+  { value: 'GIANT', label: 'Très grand' },
 ] as const;
 
 const ENERGY_OPTIONS = [
+  { value: 'VERY_LOW', label: 'Très basse' },
   { value: 'LOW', label: 'Basse' },
   { value: 'MEDIUM', label: 'Moyenne' },
   { value: 'HIGH', label: 'Haute' },
+  { value: 'VERY_HIGH', label: 'Très haute' },
 ] as const;
 
 @Component({
@@ -75,6 +81,7 @@ const ENERGY_OPTIONS = [
   ],
   template: `
     <div class="modal-backdrop" (click)="onClose()" role="presentation"></div>
+    <div class="modal-layer">
     <div
       class="modal"
       role="dialog"
@@ -120,6 +127,16 @@ const ENERGY_OPTIONS = [
             (meetingPointSelected)="onMeetingPointPicked($event)"
             (mapPlace)="onMapPlaceMeetingPoint($event)"
           />
+          @if (selectedMeetingPointId()) {
+            <button
+              type="button"
+              class="btn-delete-pin"
+              (click)="deleteSelectedMeetingPoint()"
+              [disabled]="deletingMeetingPoint() || placingMeetingPoint()"
+            >
+              {{ deletingMeetingPoint() ? 'Suppression…' : 'Supprimer ce point' }}
+            </button>
+          }
         </div>
 
         <div class="route-block">
@@ -207,6 +224,7 @@ const ENERGY_OPTIONS = [
         <label>
           Sociabilité min. chiens
           <select formControlName="minSociabilityDogs">
+            <option value="EXCELLENT">Excellente</option>
             <option value="GOOD">Bonne</option>
             <option value="AVERAGE">Moyenne</option>
             <option value="FRAGILE">Fragile</option>
@@ -227,6 +245,8 @@ const ENERGY_OPTIONS = [
               [deleteUrlBase]="'/api/walks/' + wid + '/photos'"
               [requireConsent]="true"
               [reportable]="true"
+              [webImportUrl]="'/api/walks/' + wid + '/photos/from-web?kind=PROMO'"
+              [webSearchQuery]="webPhotoQuery()"
               [max]="6"
               [initialPhotos]="promoPhotos()"
               (photosChange)="promoPhotos.set($event)"
@@ -259,7 +279,9 @@ const ENERGY_OPTIONS = [
         </div>
       </form>
     </div>
+    </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .modal-backdrop {
@@ -268,19 +290,25 @@ const ENERGY_OPTIONS = [
         background: rgba(26, 31, 26, 0.45);
         z-index: 40;
       }
-      .modal {
+      .modal-layer {
         position: fixed;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        width: min(28rem, calc(100vw - 1.5rem));
+        inset: 0;
+        z-index: 41;
+        display: grid;
+        place-items: center;
+        padding: 0.75rem;
+        pointer-events: none;
+      }
+      .modal {
+        pointer-events: auto;
+        position: relative;
+        width: min(28rem, 100%);
         max-height: min(90vh, 40rem);
         overflow: auto;
         background: var(--surface);
         border: 1px solid var(--line);
         border-radius: var(--radius-lg);
         box-shadow: var(--shadow-md);
-        z-index: 41;
         padding: 1.1rem 1.15rem 1.25rem;
       }
       .modal-head {
@@ -422,6 +450,22 @@ const ENERGY_OPTIONS = [
         opacity: 0.55;
         cursor: not-allowed;
       }
+      .btn-delete-pin {
+        align-self: flex-start;
+        margin-top: 0.35rem;
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-pill);
+        padding: 0.35rem 0.75rem;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        color: var(--danger, #9b2c2c);
+      }
+      .btn-delete-pin:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
       .btn-create {
         background: var(--forest);
         color: var(--on-forest);
@@ -459,6 +503,7 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
   protected readonly meetingPoints = signal<MeetingPointOption[]>([]);
   protected readonly meetingPointsLoading = signal(false);
   protected readonly placingMeetingPoint = signal(false);
+  protected readonly deletingMeetingPoint = signal(false);
   protected readonly selectedMeetingPointId = signal<number | null>(null);
   protected readonly draftRoute = signal<RouteGeoJson | null>(null);
   protected readonly routeEditorCenter = signal<{ lat: number; lng: number } | null>(null);
@@ -475,14 +520,14 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
     elevationGainM: [0, [Validators.required, Validators.min(0), Validators.max(3000)]],
     terrainType: ['PARK', Validators.required],
     capacity: [6, [Validators.required, Validators.min(1), Validators.max(8)]],
-    acceptedSizes: this.fb.nonNullable.control<string[]>(['SMALL', 'MEDIUM', 'LARGE'], [
-      Validators.required,
-      Validators.minLength(1),
-    ]),
-    acceptedEnergy: this.fb.nonNullable.control<string[]>(['LOW', 'MEDIUM', 'HIGH'], [
-      Validators.required,
-      Validators.minLength(1),
-    ]),
+    acceptedSizes: this.fb.nonNullable.control<string[]>(
+      ['TINY', 'SMALL', 'MEDIUM', 'LARGE', 'GIANT'],
+      [Validators.required, Validators.minLength(1)],
+    ),
+    acceptedEnergy: this.fb.nonNullable.control<string[]>(
+      ['VERY_LOW', 'LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'],
+      [Validators.required, Validators.minLength(1)],
+    ),
     minSociabilityDogs: ['AVERAGE', Validators.required],
     routeHint: ['', Validators.maxLength(200)],
   });
@@ -494,6 +539,23 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
 
   protected difficultyHint(level: number): string {
     return difficultyLabel(level);
+  }
+
+  protected webPhotoQuery(): string {
+    const cityName = this.city?.name?.trim();
+    const meetingPointId = this.selectedMeetingPointId();
+    const meetingPoint =
+      meetingPointId == null
+        ? undefined
+        : this.meetingPoints().find((point) => point.id === meetingPointId);
+    const place = meetingPoint?.name?.trim();
+    if (place && cityName) {
+      return `${place} ${cityName}`;
+    }
+    if (cityName) {
+      return `parc ${cityName}`;
+    }
+    return 'balade chien parc';
   }
 
   protected get cityCenter(): { lat: number; lng: number } | null {
@@ -550,6 +612,34 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
     this.form.controls.meetingPointId.setValue(String(id));
     this.form.controls.meetingPointId.markAsDirty();
     this.syncRouteEditorCenter();
+  }
+
+  protected deleteSelectedMeetingPoint(): void {
+    const id = this.selectedMeetingPointId();
+    if (id == null || this.deletingMeetingPoint() || this.placingMeetingPoint()) {
+      return;
+    }
+    const point = this.meetingPoints().find((item) => item.id === id);
+    const label = point?.name?.trim() || 'ce point';
+    if (!confirm(`Supprimer « ${label} » de la carte ?`)) {
+      return;
+    }
+    this.deletingMeetingPoint.set(true);
+    this.error.set(null);
+    this.http.delete(`/api/meeting-points/${id}`).subscribe({
+      next: () => {
+        this.meetingPoints.update((list) => list.filter((item) => item.id !== id));
+        this.selectedMeetingPointId.set(null);
+        this.form.controls.meetingPointId.setValue('');
+        this.form.controls.meetingPointId.markAsDirty();
+        this.syncRouteEditorCenter();
+        this.deletingMeetingPoint.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.deletingMeetingPoint.set(false);
+        this.error.set(this.errorMessage(err) || 'Impossible de supprimer le point de rendez-vous.');
+      },
+    });
   }
 
   protected onMapPlaceMeetingPoint(pos: { lat: number; lng: number }): void {
@@ -701,6 +791,7 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
     this.error.set(null);
     this.saving.set(false);
     this.placingMeetingPoint.set(false);
+    this.deletingMeetingPoint.set(false);
     this.durationFromRoute.set(false);
     this.promoPhotos.set([]);
     const walk = this.walk;
@@ -725,10 +816,10 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
         capacity: walk.capacity || 6,
         acceptedSizes: walk.acceptedSizes?.length
           ? [...walk.acceptedSizes]
-          : ['SMALL', 'MEDIUM', 'LARGE'],
+          : ['TINY', 'SMALL', 'MEDIUM', 'LARGE', 'GIANT'],
         acceptedEnergy: walk.acceptedEnergy?.length
           ? [...walk.acceptedEnergy]
-          : ['LOW', 'MEDIUM', 'HIGH'],
+          : ['VERY_LOW', 'LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'],
         minSociabilityDogs: walk.minSociabilityDogs || 'AVERAGE',
         routeHint: walk.routeHint ?? '',
       });
@@ -749,8 +840,8 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
       elevationGainM: 0,
       terrainType: 'PARK',
       capacity: 6,
-      acceptedSizes: ['SMALL', 'MEDIUM', 'LARGE'],
-      acceptedEnergy: ['LOW', 'MEDIUM', 'HIGH'],
+      acceptedSizes: ['TINY', 'SMALL', 'MEDIUM', 'LARGE', 'GIANT'],
+      acceptedEnergy: ['VERY_LOW', 'LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'],
       minSociabilityDogs: 'AVERAGE',
       routeHint: '',
     });
@@ -764,12 +855,13 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
       .get<MeetingPointOption[]>('/api/meeting-points', { params: { cityId: cityId.toString() } })
       .subscribe({
         next: (points) => {
-          this.meetingPoints.set(points);
+          const withCurrent = this.includeCurrentWalkMeetingPoint(points, preferMeetingPointId);
+          this.meetingPoints.set(withCurrent);
           this.meetingPointsLoading.set(false);
-          if (preferMeetingPointId && points.some((p) => p.id === preferMeetingPointId)) {
+          if (preferMeetingPointId && withCurrent.some((p) => p.id === preferMeetingPointId)) {
             this.onMeetingPointPicked(preferMeetingPointId);
-          } else if (!this.walk && points.length === 1) {
-            this.onMeetingPointPicked(points[0].id);
+          } else if (!this.walk && withCurrent.length === 1) {
+            this.onMeetingPointPicked(withCurrent[0].id);
           } else {
             this.syncRouteEditorCenter();
           }
@@ -779,6 +871,35 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
           this.error.set('Impossible de charger les points de rendez-vous.');
         },
       });
+  }
+
+  private includeCurrentWalkMeetingPoint(
+    points: MeetingPointOption[],
+    preferMeetingPointId?: number,
+  ): MeetingPointOption[] {
+    const walk = this.walk;
+    if (
+      !walk ||
+      preferMeetingPointId == null ||
+      points.some((point) => point.id === preferMeetingPointId) ||
+      walk.lat == null ||
+      walk.lng == null ||
+      !Number.isFinite(walk.lat) ||
+      !Number.isFinite(walk.lng)
+    ) {
+      return points;
+    }
+    return [
+      ...points,
+      {
+        id: preferMeetingPointId,
+        cityId: walk.cityId,
+        name: walk.meetingPointName?.trim() || 'Point actuel',
+        address: walk.meetingPointAddress?.trim() || '',
+        lat: walk.lat,
+        lng: walk.lng,
+      },
+    ];
   }
 
   private syncRouteEditorCenter(): void {

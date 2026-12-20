@@ -1,5 +1,5 @@
 // Petit indicateur « parcours GPS » si la balade a une LineString avec points.
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 export type RouteGeoJsonLike =
   | { type?: string; coordinates?: unknown }
@@ -58,6 +58,7 @@ export function hasWalkRouteTrack(raw: RouteGeoJsonLike): boolean {
       </span>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       :host {
@@ -68,12 +69,13 @@ export function hasWalkRouteTrack(raw: RouteGeoJsonLike): boolean {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 1.35rem;
-        height: 1.35rem;
-        border-radius: 0.35rem;
-        background: color-mix(in srgb, var(--forest) 14%, #fff);
+        width: 1.55rem;
+        height: 1.55rem;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--forest) 12%, #fff);
         color: var(--forest-deep);
-        border: 1px solid color-mix(in srgb, var(--forest) 28%, transparent);
+        border: 1.5px solid color-mix(in srgb, var(--forest) 22%, transparent);
+        box-shadow: 0 1px 4px rgba(28, 58, 34, 0.08);
         flex-shrink: 0;
       }
     `,

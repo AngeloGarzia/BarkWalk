@@ -321,12 +321,13 @@ class WalkServiceTest {
         assertThat(walkService.archivedCatalogue(null)).hasSize(1);
     }
 
-    // Agenda réservé admin / organisateur.
+    // Agenda organisateur : ses balades uniquement.
     @Test
     void calendarOverview_listsForOrganizer() {
         SecurityTestSupport.authenticate(5L, "org@example.com", Role.USER, Role.COMMUNITY_ORG);
         Walk walk = publishedWalk(40L, 5L);
-        when(walkRepository.findAdminOverview(null, null)).thenReturn(List.of(walk));
+        when(walkerProfileRepository.findByUserId(5L)).thenReturn(Optional.empty());
+        when(walkRepository.findMine(5L, null)).thenReturn(List.of(walk));
         when(bookingRepository.countByWalkIdAndStatusIn(any(), any())).thenReturn(0L);
         when(meetingPointRepository.findById(3L)).thenReturn(Optional.of(meetingPoint()));
         when(cityRepository.findById(1L)).thenReturn(Optional.of(city()));
@@ -404,7 +405,6 @@ class WalkServiceTest {
     @Test
     void create_staff_okForWalker() {
         SecurityTestSupport.authenticate(2L, "staff@example.com", Role.USER, Role.WALKER_STAFF);
-        when(meetingPointRepository.existsById(3L)).thenReturn(true);
         when(walkRepository.save(any(Walk.class))).thenAnswer(inv -> {
             Walk w = inv.getArgument(0);
             setId(w, 50L);
@@ -452,7 +452,6 @@ class WalkServiceTest {
         when(profileRepository.findById(5L)).thenReturn(Optional.of(profile));
         when(businessSettingsService.communityWalksThreshold()).thenReturn(3);
         when(businessSettingsService.communityCapacityMax()).thenReturn(8);
-        when(meetingPointRepository.existsById(3L)).thenReturn(true);
         when(walkRepository.save(any(Walk.class))).thenAnswer(inv -> {
             Walk w = inv.getArgument(0);
             setId(w, 77L);
@@ -477,7 +476,7 @@ class WalkServiceTest {
         when(profileRepository.findById(5L)).thenReturn(Optional.of(profile));
         when(businessSettingsService.communityWalksThreshold()).thenReturn(3);
         when(businessSettingsService.communityCapacityMax()).thenReturn(8);
-        when(meetingPointRepository.existsById(3L)).thenReturn(true);
+        when(meetingPointRepository.findById(3L)).thenReturn(Optional.of(meetingPoint()));
 
         var req = new WalkCreateRequest(
                 1L, 3L, "COMMUNITY", "Balade test", "desc",
@@ -564,7 +563,6 @@ class WalkServiceTest {
         walk.setMeetingPointId(3L);
         walk.setCapacity(6);
         when(walkRepository.findById(41L)).thenReturn(Optional.of(walk));
-        when(meetingPointRepository.existsById(3L)).thenReturn(true);
         when(meetingPointRepository.findById(3L)).thenReturn(Optional.of(meetingPointWithCity(1L)));
         when(businessSettingsService.communityCapacityMax()).thenReturn(8);
         when(bookingRepository.countByWalkIdAndStatusIn(any(), any())).thenReturn(0L);

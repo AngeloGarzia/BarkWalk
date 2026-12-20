@@ -8,6 +8,7 @@ import {
   computed,
   inject,
   signal,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -84,6 +85,7 @@ interface WalkDetail {
   routeGeojson?: { type: string; coordinates: [number, number][] } | string | null;
   communityDisclaimerRequired?: boolean;
   participantDisplayNames?: string[] | null;
+  participantDogs?: { dogId: number; name: string; avatarKey?: string | null }[] | null;
 }
 
 interface WalkParticipant {
@@ -565,16 +567,16 @@ const MONTH_PREVIEW_LIMIT = 3;
                   <h3>Suivi</h3>
                   <ul class="detail-timeline">
                     @if (walk.startedAt) {
-                      <li>Démarrée {{ walk.startedAt | date: 'short' }}</li>
+                      <li>Démarrée {{ walk.startedAt | date: 'EEEE d MMM · HH:mm' }}</li>
                     }
                     @if (walk.completedAt) {
-                      <li>Terminée {{ walk.completedAt | date: 'short' }}</li>
+                      <li>Terminée {{ walk.completedAt | date: 'EEEE d MMM · HH:mm' }}</li>
                     }
                     @if (walk.attendanceValidatedAt) {
-                      <li>Présences validées {{ walk.attendanceValidatedAt | date: 'short' }}</li>
+                      <li>Présences validées {{ walk.attendanceValidatedAt | date: 'EEEE d MMM · HH:mm' }}</li>
                     }
                     @if (walk.archivedAt) {
-                      <li>Archivée {{ walk.archivedAt | date: 'short' }}</li>
+                      <li>Archivée {{ walk.archivedAt | date: 'EEEE d MMM · HH:mm' }}</li>
                     }
                   </ul>
                 </section>
@@ -616,6 +618,7 @@ const MONTH_PREVIEW_LIMIT = 3;
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .cal-page {
@@ -2015,8 +2018,13 @@ export class CalendarComponent implements OnInit {
             },
           });
       },
-      error: () => {
-        this.detailError.set('Impossible de charger le détail de la balade.');
+      error: (err) => {
+        const status = err?.status;
+        this.detailError.set(
+          status === 404
+            ? 'Cette balade n’est plus accessible (annulée, archivée ou hors de votre périmètre).'
+            : 'Impossible de charger le détail de la balade.',
+        );
         this.detailLoading.set(false);
       },
     });
