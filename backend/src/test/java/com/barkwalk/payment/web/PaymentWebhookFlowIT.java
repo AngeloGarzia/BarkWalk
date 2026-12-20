@@ -43,6 +43,7 @@ class PaymentWebhookFlowIT {
     static void props(DynamicPropertyRegistry registry) {
         PostgresTestcontainers.register(registry, POSTGRES);
         registry.add("barkwalk.stripe.webhook-secret", () -> SECRET);
+        registry.add("stripe.webhook-secret", () -> SECRET);
     }
 
     @Autowired

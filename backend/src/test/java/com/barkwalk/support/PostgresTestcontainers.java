@@ -30,5 +30,6 @@ public final class PostgresTestcontainers {
         registry.add("barkwalk.storage.signing-secret", () -> "barkwalk-test-media-signing-secret!!");
         registry.add("barkwalk.cors.allowed-origins", () -> "http://localhost:4200");
         registry.add("barkwalk.stripe.webhook-secret", () -> "");
+        registry.add("stripe.webhook-secret", () -> "");
     }
 }
