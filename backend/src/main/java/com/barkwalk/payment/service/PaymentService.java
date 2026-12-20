@@ -10,7 +10,6 @@ import com.barkwalk.membership.repository.MembershipPlanRepository;
 import com.barkwalk.membership.repository.MembershipRepository;
 import com.barkwalk.membership.service.MembershipService;
 import com.barkwalk.payment.domain.Payment;
-import com.barkwalk.payment.domain.PaymentSession;
 import com.barkwalk.payment.domain.WebhookEvent;
 import com.barkwalk.payment.dto.PaymentDtos.PaymentResponse;
 import com.barkwalk.payment.dto.PaymentDtos.WebhookAck;
