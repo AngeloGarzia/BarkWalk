@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,8 @@ import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterResponse;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
 import com.barkwalk.auth.jwt.JwtService;
+import com.barkwalk.auth.ratelimit.RecipientEmailRateLimiter;
+import com.barkwalk.auth.ratelimit.RecipientEmailRateLimiter.Kind;
 import com.barkwalk.common.Role;
 import com.barkwalk.user.domain.Profile;
 import com.barkwalk.user.domain.RefreshToken;
@@ -27,6 +30,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -62,9 +66,16 @@ class AuthServiceTest {
     private AuthTokenService authTokenService;
     @Mock
     private LoginLockoutService loginLockoutService;
+    @Mock
+    private RecipientEmailRateLimiter recipientEmailRateLimiter;
 
     @InjectMocks
     private AuthService authService;
+
+    @BeforeEach
+    void allowRecipientEmails() {
+        lenient().when(recipientEmailRateLimiter.tryAcquire(any(), any())).thenReturn(true);
+    }
 
     private void stubTokenIssue() {
         when(jwtService.getRefreshTokenDays()).thenReturn(14L);
@@ -338,6 +349,18 @@ class AuthServiceTest {
         authService.resendVerification("user@example.com");
         authService.resendVerification(" ");
         verify(authTokenService).sendEmailVerification(user);
+    }
+
+    @Test
+    void forgotPassword_skipsSendWhenRecipientLimitReached() {
+        User user = user(7L, "user@example.com", Set.of(Role.USER));
+        user.setPasswordHash("hashed");
+        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(user));
+        when(recipientEmailRateLimiter.tryAcquire("user@example.com", Kind.FORGOT_PASSWORD)).thenReturn(false);
+
+        authService.forgotPassword("user@example.com");
+
+        verify(authTokenService, never()).sendPasswordReset(any());
     }
 
     @Test

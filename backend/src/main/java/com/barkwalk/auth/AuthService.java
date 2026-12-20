@@ -6,6 +6,8 @@ import com.barkwalk.auth.dto.AuthDtos.RegisterRequest;
 import com.barkwalk.auth.dto.AuthDtos.RegisterResponse;
 import com.barkwalk.auth.dto.AuthDtos.TokenResponse;
 import com.barkwalk.auth.jwt.JwtService;
+import com.barkwalk.auth.ratelimit.RecipientEmailRateLimiter;
+import com.barkwalk.auth.ratelimit.RecipientEmailRateLimiter.Kind;
 import com.barkwalk.common.Role;
 import com.barkwalk.user.domain.Profile;
 import com.barkwalk.user.domain.RefreshToken;
@@ -45,6 +47,7 @@ public class AuthService {
     private final LegalProperties legalProperties;
     private final AuthTokenService authTokenService;
     private final LoginLockoutService loginLockoutService;
+    private final RecipientEmailRateLimiter recipientEmailRateLimiter;
 
     public AuthService(
             UserRepository userRepository,
@@ -55,7 +58,8 @@ public class AuthService {
             AuthenticationManager authenticationManager,
             LegalProperties legalProperties,
             AuthTokenService authTokenService,
-            LoginLockoutService loginLockoutService) {
+            LoginLockoutService loginLockoutService,
+            RecipientEmailRateLimiter recipientEmailRateLimiter) {
         this.userRepository = userRepository;
         this.profileRepository = profileRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -65,6 +69,7 @@ public class AuthService {
         this.legalProperties = legalProperties;
         this.authTokenService = authTokenService;
         this.loginLockoutService = loginLockoutService;
+        this.recipientEmailRateLimiter = recipientEmailRateLimiter;
     }
 
     // Crée le compte et le profil associé. L'e-mail est normalisé avant stockage.
@@ -76,7 +81,9 @@ public class AuthService {
         assertPasswordBytes(request.password());
         Optional<User> existing = userRepository.findByEmailIgnoreCase(request.email().trim());
         if (existing.isPresent()) {
-            authTokenService.sendExistingAccountNotice(existing.get());
+            if (recipientEmailRateLimiter.tryAcquire(request.email(), Kind.EXISTING_ACCOUNT)) {
+                authTokenService.sendExistingAccountNotice(existing.get());
+            }
             return RegisterResponse.neutral();
         }
         User user = new User();
@@ -214,7 +221,9 @@ public class AuthService {
         }
         userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).ifPresent(user -> {
             if (!user.isEmailVerified() && user.isEnabled() && !user.isDeleted()) {
-                authTokenService.sendEmailVerification(user);
+                if (recipientEmailRateLimiter.tryAcquire(email, Kind.RESEND_VERIFICATION)) {
+                    authTokenService.sendEmailVerification(user);
+                }
             }
         });
     }
@@ -226,7 +235,9 @@ public class AuthService {
         }
         userRepository.findByEmailIgnoreCase(email.trim().toLowerCase()).ifPresent(user -> {
             if (user.isEnabled() && !user.isDeleted() && user.getPasswordHash() != null) {
-                authTokenService.sendPasswordReset(user);
+                if (recipientEmailRateLimiter.tryAcquire(email, Kind.FORGOT_PASSWORD)) {
+                    authTokenService.sendPasswordReset(user);
+                }
             }
         });
     }

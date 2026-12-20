@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.barkwalk.auth.dto.AuthDtos.LoginRequest;
 import com.barkwalk.auth.jwt.JwtService;
+import com.barkwalk.auth.ratelimit.RecipientEmailRateLimiter;
 import com.barkwalk.common.AuditLogRepository;
 import com.barkwalk.common.Role;
 import com.barkwalk.user.domain.User;
@@ -51,6 +52,8 @@ class AuthServiceLoginLockoutTest {
     private AuthTokenService authTokenService;
     @Mock
     private AuditLogRepository auditLogRepository;
+    @Mock
+    private RecipientEmailRateLimiter recipientEmailRateLimiter;
 
     private AuthService authService;
 
@@ -66,7 +69,8 @@ class AuthServiceLoginLockoutTest {
                 authenticationManager,
                 legalProperties,
                 authTokenService,
-                lockout);
+                lockout,
+                recipientEmailRateLimiter);
         User user = new User();
         user.setEmail("user@example.com");
         user.setRoles(Set.of(Role.USER));
