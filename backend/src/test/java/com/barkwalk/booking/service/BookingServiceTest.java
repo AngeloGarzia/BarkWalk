@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,6 +57,10 @@ class BookingServiceTest {
     private BusinessSettingsService businessSettingsService;
     @Mock
     private PaymentRepository paymentRepository;
+    @Mock
+    private com.barkwalk.payment.repository.PaymentSessionRepository paymentSessionRepository;
+    @Mock
+    private com.barkwalk.payment.stripe.StripeGateway stripeGateway;
     @Mock
     private NotificationService notificationService;
     @Mock
@@ -302,6 +307,30 @@ class BookingServiceTest {
         assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
         assertThat(booking.getCancellationReason()).isEqualTo("payment_expired");
         verify(waitlistService).offerNext(booking.getWalkId());
+    }
+
+    @Test
+    void expireUnpaidBookings_expiresStripeSessionAndContinuesOnStripeError() {
+        Booking booking = new Booking();
+        setBookingId(booking, 8L);
+        booking.setWalkId(10L);
+        booking.setStatus("PENDING_PAYMENT");
+        booking.setPaymentExpiresAt(java.time.Instant.now().minusSeconds(60));
+        when(bookingRepository.findByStatusAndPaymentExpiresAtBefore(
+                        org.mockito.ArgumentMatchers.eq("PENDING_PAYMENT"), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(booking));
+        com.barkwalk.payment.domain.PaymentSession session = new com.barkwalk.payment.domain.PaymentSession();
+        session.setStripeSessionId("cs_open");
+        session.setStatus("OPEN");
+        when(paymentSessionRepository.findByBookingIdOrderByAttemptDesc(8L)).thenReturn(List.of(session));
+        doThrow(new RuntimeException("stripe down")).when(stripeGateway).expireSession("cs_open");
+        when(bookingRepository.save(booking)).thenReturn(booking);
+
+        assertThat(bookingService.expireUnpaidBookings()).isEqualTo(1);
+        assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
+        assertThat(session.getStatus()).isEqualTo("EXPIRED");
+        verify(stripeGateway).expireSession("cs_open");
+        verify(waitlistService).offerNext(10L);
     }
 
     @Test
@@ -604,6 +633,16 @@ class BookingServiceTest {
                     assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(rse.getReason()).contains("after walk start");
                 });
+    }
+
+    private static void setBookingId(Booking booking, long id) {
+        try {
+            var f = Booking.class.getDeclaredField("id");
+            f.setAccessible(true);
+            f.set(booking, id);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Walk staffWalk(long id, int capacity) {

@@ -15,7 +15,10 @@ import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.dog.domain.Dog;
 import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.dog.service.DogDossierService;
+import com.barkwalk.payment.domain.PaymentSession;
 import com.barkwalk.payment.repository.PaymentRepository;
+import com.barkwalk.payment.repository.PaymentSessionRepository;
+import com.barkwalk.payment.stripe.StripeGateway;
 import com.barkwalk.messaging.service.MessagingService;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
@@ -25,6 +28,8 @@ import com.barkwalk.walker.repository.WalkerProfileRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,6 +39,8 @@ import org.springframework.web.server.ResponseStatusException;
 // Réservation transactionnelle : compatibilité chien, capacité, paiement éventuel, liste d'attente.
 @Service
 public class BookingService {
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
     private final BookingRepository bookingRepository;
     private final WaitlistEntryRepository waitlistEntryRepository;
     private final WalkRepository walkRepository;
@@ -42,6 +49,8 @@ public class BookingService {
     private final DogWalkCompatibilityService compatibilityService;
     private final BusinessSettingsService businessSettingsService;
     private final PaymentRepository paymentRepository;
+    private final PaymentSessionRepository paymentSessionRepository;
+    private final StripeGateway stripeGateway;
     private final NotificationService notificationService;
     private final WalkerProfileRepository walkerProfileRepository;
     private final WaitlistService waitlistService;
@@ -59,6 +68,8 @@ public class BookingService {
             DogWalkCompatibilityService compatibilityService,
             BusinessSettingsService businessSettingsService,
             PaymentRepository paymentRepository,
+            PaymentSessionRepository paymentSessionRepository,
+            StripeGateway stripeGateway,
             NotificationService notificationService,
             WalkerProfileRepository walkerProfileRepository,
             @Lazy WaitlistService waitlistService,
@@ -74,6 +85,8 @@ public class BookingService {
         this.compatibilityService = compatibilityService;
         this.businessSettingsService = businessSettingsService;
         this.paymentRepository = paymentRepository;
+        this.paymentSessionRepository = paymentSessionRepository;
+        this.stripeGateway = stripeGateway;
         this.notificationService = notificationService;
         this.walkerProfileRepository = walkerProfileRepository;
         this.waitlistService = waitlistService;
@@ -353,12 +366,32 @@ public class BookingService {
     }
 
     private void expirePending(Booking booking, Instant now) {
+        expireOpenSessions(booking.getId());
         booking.setStatus("CANCELLED_FREE");
         booking.setCancelledAt(now);
         booking.setCancelledByRole("SYSTEM");
         booking.setCancellationReason("payment_expired");
         bookingRepository.save(booking);
         waitlistService.offerNext(booking.getWalkId());
+    }
+
+    // Erreur Stripe journalisée, jamais bloquante : la place doit être libérée même si Stripe est indisponible.
+    private void expireOpenSessions(Long bookingId) {
+        if (bookingId == null) {
+            return;
+        }
+        for (PaymentSession session : paymentSessionRepository.findByBookingIdOrderByAttemptDesc(bookingId)) {
+            if (!"OPEN".equals(session.getStatus())) {
+                continue;
+            }
+            try {
+                stripeGateway.expireSession(session.getStripeSessionId());
+            } catch (RuntimeException ex) {
+                log.warn("Stripe session expire failed for booking id={}", bookingId);
+            }
+            session.setStatus("EXPIRED");
+            paymentSessionRepository.save(session);
+        }
     }
 
     private BookingResponse toResponse(Booking b) {
