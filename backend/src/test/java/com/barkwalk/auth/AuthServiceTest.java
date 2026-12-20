@@ -165,6 +165,17 @@ class AuthServiceTest {
         verify(authTokenService).sendExistingAccountNotice(existing);
         verify(userRepository, never()).save(any());
         verify(authTokenService, never()).sendEmailVerification(any());
+        verify(passwordEncoder).encode(PASSWORD);
+    }
+
+    @Test
+    void register_existingEmailEncodesPasswordToAlignTiming() {
+        User existing = user(3L, "ada@example.com", Set.of(Role.USER));
+        when(userRepository.findByEmailIgnoreCase("ada@example.com")).thenReturn(Optional.of(existing));
+
+        authService.register(new RegisterRequest("ada@example.com", PASSWORD, "Ada", "Lovelace", 1L, true));
+
+        verify(passwordEncoder).encode(PASSWORD);
     }
 
     // Retourne les jetons après authentification.

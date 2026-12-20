@@ -81,6 +81,7 @@ public class AuthService {
         assertPasswordBytes(request.password());
         Optional<User> existing = userRepository.findByEmailIgnoreCase(request.email().trim());
         if (existing.isPresent()) {
+            passwordEncoder.encode(request.password());
             if (recipientEmailRateLimiter.tryAcquire(request.email(), Kind.EXISTING_ACCOUNT)) {
                 authTokenService.sendExistingAccountNotice(existing.get());
             }
