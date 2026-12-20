@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -40,6 +41,7 @@ public class WikimediaImageClient {
 
     private final RestClient restClient;
 
+    @Autowired
     public WikimediaImageClient(
             RestClient.Builder restClientBuilder,
             @Value("${barkwalk.app.public-url}") String publicUrl,
