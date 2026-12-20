@@ -25,7 +25,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        problem.setTitle("Validation failed");
+        problem.setTitle("Requête invalide");
         problem.setProperty("timestamp", Instant.now());
         Map<String, String> errors = new LinkedHashMap<>();
         for (FieldError error : ex.getBindingResult().getFieldErrors()) {
@@ -90,7 +90,8 @@ public class ApiExceptionHandler {
     ProblemDetail handleGeneric(Exception ex) {
         log.error("Unhandled exception: {}", ex.toString(), ex);
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-        problem.setTitle("Requête invalide");
+        problem.setTitle("Erreur interne");
+        problem.setDetail("Une erreur interne s'est produite.");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
