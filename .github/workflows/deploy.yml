@@ -121,7 +121,7 @@ jobs:
           name: frontend-dist
 
       - name: Copy frontend dist
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
