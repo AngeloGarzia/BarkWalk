@@ -105,6 +105,18 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'paiement/succes',
+    loadComponent: () =>
+      import('./features/payment/payment-success.component').then(m => m.PaymentSuccessComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'paiement/annule',
+    loadComponent: () =>
+      import('./features/payment/payment-cancel.component').then(m => m.PaymentCancelComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'messaging',
     loadComponent: () =>
       import('./features/messaging/messaging.component').then(m => m.MessagingComponent),

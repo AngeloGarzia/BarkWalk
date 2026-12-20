@@ -401,6 +401,16 @@ interface WalkHistoryPayload {
                   }
                 </div>
                 <div class="card-actions">
+                  @if (b.status === 'PENDING_PAYMENT') {
+                    <button
+                      type="button"
+                      class="btn-primary"
+                      [disabled]="payingId() === b.id"
+                      (click)="payBooking(b)"
+                    >
+                      {{ payingId() === b.id ? 'Redirection…' : 'Payer' }}
+                    </button>
+                  }
                   @if (isCancellable(b)) {
                     <button
                       type="button"
@@ -965,6 +975,7 @@ export class BookingComponent implements OnInit {
   protected readonly rateableLoading = signal(false);
   protected readonly saving = signal(false);
   protected readonly actingId = signal<number | null>(null);
+  protected readonly payingId = signal<number | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly info = signal<string | null>(null);
 
@@ -1149,6 +1160,25 @@ export class BookingComponent implements OnInit {
     this.galleryPhotos.set([]);
     this.history.set(null);
     this.walkLoading.set(false);
+  }
+
+  protected payBooking(b: BookingRow): void {
+    if (this.payingId() != null) {
+      return;
+    }
+    this.payingId.set(b.id);
+    this.error.set(null);
+    this.http.post<{ url: string }>(`/api/bookings/${b.id}/checkout`, {}).subscribe({
+      next: (res) => this.redirectToCheckout(res.url),
+      error: (err: HttpErrorResponse) => {
+        this.payingId.set(null);
+        this.error.set(this.apiError(err, 'Paiement indisponible.'));
+      },
+    });
+  }
+
+  protected redirectToCheckout(url: string): void {
+    window.location.assign(url);
   }
 
   protected cancelBooking(b: BookingRow): void {

@@ -38,6 +38,11 @@ public class MembershipController {
         return membershipService.mine();
     }
 
+    @GetMapping("/{id}")
+    public MembershipResponse mineOne(@PathVariable Long id) {
+        return membershipService.mineOne(id);
+    }
+
     @PostMapping("/checkout")
     public CheckoutUrlResponse checkout(@RequestBody CheckoutBody body) {
         return checkoutService.startMembershipCheckout(body.planId());

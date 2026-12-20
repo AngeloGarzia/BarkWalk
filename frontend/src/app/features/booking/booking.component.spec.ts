@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
@@ -62,5 +62,43 @@ describe('BookingComponent', () => {
     expect(comp.isCancellable({ status: 'CONFIRMED' })).toBe(true);
     expect(comp.isCancellable({ status: 'PENDING_PAYMENT' })).toBe(true);
     expect(comp.isCancellable({ status: 'CANCELLED_FREE' })).toBe(false);
+  });
+
+  it('le bouton Payer appelle le checkout et se désactive.', () => {
+    const fixture = TestBed.createComponent(BookingComponent);
+    const httpMock = TestBed.inject(HttpTestingController);
+    const comp = fixture.componentInstance as any;
+    const redirect = vi.spyOn(comp, 'redirectToCheckout').mockImplementation(() => undefined);
+    fixture.detectChanges();
+    httpMock.match(() => true).forEach((req) => {
+      if (req.request.url === '/api/bookings') {
+        req.flush([
+          {
+            id: 7,
+            walkId: 3,
+            dogId: 1,
+            status: 'PENDING_PAYMENT',
+            priceCents: 2000,
+            paymentRequired: true,
+            trial: false,
+            communityAck: false,
+          },
+        ]);
+      } else {
+        req.flush([]);
+      }
+    });
+    fixture.detectChanges();
+    const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
+      (el) => el.textContent?.includes('Payer'),
+    ) as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    button.click();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    button.click();
+    httpMock.expectOne('/api/bookings/7/checkout').flush({ url: 'https://checkout.stripe.test/pay' });
+    expect(redirect).toHaveBeenCalledWith('https://checkout.stripe.test/pay');
+    httpMock.verify();
   });
 });

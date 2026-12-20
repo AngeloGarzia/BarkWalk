@@ -152,6 +152,30 @@ interface UserProfile {
           </div>
         </div>
 
+        <section class="membership-block">
+          <h2>Adhésion</h2>
+          @if (membership()?.status === 'ACTIVE') {
+            <p class="muted">Adhésion active.</p>
+          } @else {
+            @for (plan of plans(); track plan.id) {
+              <div class="membership-plan">
+                <div>
+                  <strong>{{ plan.name }}</strong>
+                  <p class="muted">{{ plan.priceCents / 100 | number: '1.0-2' }} €</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  [disabled]="payingPlanId() === plan.id"
+                  (click)="payMembership(plan.id)"
+                >
+                  {{ payingPlanId() === plan.id ? 'Redirection…' : 'Payer' }}
+                </button>
+              </div>
+            }
+          }
+        </section>
+
         @if (canAccessCalendar()) {
           <a routerLink="/calendar" class="admin-link">Agenda des balades</a>
         }
@@ -689,6 +713,40 @@ interface UserProfile {
         color: var(--forest-deep);
         white-space: pre-wrap;
       }
+      .membership-block {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        padding: 1rem;
+        margin-bottom: 0.85rem;
+      }
+      .membership-block h2 {
+        margin: 0 0 0.6rem;
+        font-size: 1.05rem;
+        font-family: var(--font-display);
+        color: var(--forest-deep);
+      }
+      .membership-plan {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 0.5rem;
+      }
+      .membership-plan .btn-primary {
+        border: none;
+        border-radius: var(--radius-pill);
+        padding: 0.55rem 0.95rem;
+        background: var(--forest);
+        color: var(--on-forest);
+        font-weight: 700;
+        font-family: var(--font-display);
+        cursor: pointer;
+      }
+      .membership-plan .btn-primary:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
       .admin-link {
         display: block;
         text-align: center;
@@ -770,6 +828,9 @@ export class ProfileComponent implements OnInit {
 
   protected readonly profile = signal<UserProfile | null>(null);
   protected readonly loading = signal(false);
+  protected readonly membership = signal<{ id: number; status: string } | null>(null);
+  protected readonly plans = signal<Array<{ id: number; name: string; priceCents: number }>>([]);
+  protected readonly payingPlanId = signal<number | null>(null);
   protected readonly walksLoading = signal(false);
   protected readonly myWalks = signal<OrganizedWalk[]>([]);
   protected readonly saving = signal(false);
@@ -1106,12 +1167,45 @@ export class ProfileComponent implements OnInit {
         this.profile.set(p);
         this.loading.set(false);
         this.loadMyWalks();
+        this.loadMembership();
       },
       error: () => {
         this.error.set('Impossible de charger le profil.');
         this.loading.set(false);
       },
     });
+  }
+
+  private loadMembership(): void {
+    this.http.get<{ id: number; status: string } | null>('/api/memberships/me').subscribe({
+      next: (row) => this.membership.set(row),
+      error: () => this.membership.set(null),
+    });
+    this.http
+      .get<Array<{ id: number; name: string; priceCents: number }>>('/api/memberships/plans')
+      .subscribe({
+        next: (rows) => this.plans.set(rows),
+        error: () => this.plans.set([]),
+      });
+  }
+
+  protected payMembership(planId: number): void {
+    if (this.payingPlanId() != null) {
+      return;
+    }
+    this.payingPlanId.set(planId);
+    this.error.set(null);
+    this.http.post<{ url: string }>('/api/memberships/checkout', { planId }).subscribe({
+      next: (res) => this.redirectToCheckout(res.url),
+      error: () => {
+        this.payingPlanId.set(null);
+        this.error.set('Paiement indisponible.');
+      },
+    });
+  }
+
+  protected redirectToCheckout(url: string): void {
+    window.location.assign(url);
   }
 
   private loadMyWalks(): void {

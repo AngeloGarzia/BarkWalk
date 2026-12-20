@@ -47,6 +47,16 @@ public class MembershipService {
                 .map(this::toMembership);
     }
 
+    @Transactional(readOnly = true)
+    public MembershipResponse mineOne(Long id) {
+        Membership membership = membershipRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!membership.getUserId().equals(SecurityUtils.currentUserId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return toMembership(membership);
+    }
+
     /** Démarre une adhésion INCOMPLETE en attendant confirmation paiement serveur. */
     @Transactional
     public MembershipResponse startCheckout(Long planId) {
