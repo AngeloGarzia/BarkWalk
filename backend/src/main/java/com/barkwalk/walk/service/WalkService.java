@@ -20,6 +20,7 @@ import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.MeetingPointRepository;
 import com.barkwalk.walk.repository.WalkRepository;
 import com.barkwalk.messaging.service.MessagingService;
+import com.barkwalk.payment.service.PaymentRefundService;
 import com.barkwalk.review.domain.WalkRating;
 import com.barkwalk.walk.dto.WalkDtos.WalkCreateRequest;
 import com.barkwalk.walk.dto.WalkDtos.WalkParticipantDog;
@@ -68,6 +69,7 @@ public class WalkService {
     private final WalkPhotoService walkPhotoService;
     private final MessagingService messagingService;
     private final EmailVerificationService emailVerificationService;
+    private final PaymentRefundService paymentRefundService;
 
     public WalkService(
             WalkRepository walkRepository,
@@ -85,7 +87,8 @@ public class WalkService {
             WalkRatingRepository walkRatingRepository,
             WalkPhotoService walkPhotoService,
             MessagingService messagingService,
-            EmailVerificationService emailVerificationService) {
+            EmailVerificationService emailVerificationService,
+            PaymentRefundService paymentRefundService) {
         this.walkRepository = walkRepository;
         this.meetingPointRepository = meetingPointRepository;
         this.cityRepository = cityRepository;
@@ -102,6 +105,7 @@ public class WalkService {
         this.walkPhotoService = walkPhotoService;
         this.messagingService = messagingService;
         this.emailVerificationService = emailVerificationService;
+        this.paymentRefundService = paymentRefundService;
     }
 
     @Transactional(readOnly = true)
@@ -300,7 +304,7 @@ public class WalkService {
             walk.setStatus("CANCELLED");
             walk.setCancelledByUserId(SecurityUtils.currentUserId());
             walk.setCancellationReason("archived");
-            // Annule les réservations actives (pas de remboursement Stripe ici — stub côté BookingService).
+            // Annule les réservations actives et rembourse intégralement les réservations payées.
             for (Booking booking : bookingRepository.findByWalkId(walk.getId())) {
                 if ("CONFIRMED".equals(booking.getStatus()) || "PENDING_PAYMENT".equals(booking.getStatus())) {
                     booking.setStatus("CANCELLED_FREE");
@@ -311,6 +315,7 @@ public class WalkService {
                     booking.setCountsTowardOrgThreshold(false);
                     booking.setCountsTowardMembershipQuota(false);
                     bookingRepository.save(booking);
+                    paymentRefundService.refundFully(booking, "walk_archived");
                 }
             }
         }

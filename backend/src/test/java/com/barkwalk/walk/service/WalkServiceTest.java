@@ -81,6 +81,8 @@ class WalkServiceTest {
     private MessagingService messagingService;
     @Mock
     private com.barkwalk.auth.EmailVerificationService emailVerificationService;
+    @Mock
+    private com.barkwalk.payment.service.PaymentRefundService paymentRefundService;
     @Spy
     private WalkDifficultyCalculator difficultyCalculator = new WalkDifficultyCalculator();
 
@@ -164,6 +166,7 @@ class WalkServiceTest {
         assertThat(walk.getArchivedAt()).isNotNull();
         assertThat(booking.getStatus()).isEqualTo("CANCELLED_FREE");
         assertThat(booking.getCancellationReason()).isEqualTo("walk_archived");
+        verify(paymentRefundService).refundFully(booking, "walk_archived");
     }
 
     // Construit l'historique photos + commentaires sur la lignée recycled_from.

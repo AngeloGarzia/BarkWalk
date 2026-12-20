@@ -33,6 +33,8 @@ class BusinessJobsSchedulerTest {
     private DocumentReminderService documentReminderService;
     @Mock
     private WalkTomorrowReminderService walkTomorrowReminderService;
+    @Mock
+    private com.barkwalk.payment.service.PaymentRefundService paymentRefundService;
 
     @InjectMocks
     private BusinessJobsScheduler scheduler;
@@ -45,6 +47,13 @@ class BusinessJobsSchedulerTest {
         scheduler.runFrequentJobs();
         verify(bookingService).expireUnpaidBookings();
         verify(waitlistService).expireOffers();
+    }
+
+    @Test
+    void retryPendingRefunds_delegates() {
+        when(paymentRefundService.retryPendingRefunds()).thenReturn(1);
+        scheduler.retryPendingRefunds();
+        verify(paymentRefundService).retryPendingRefunds();
     }
 
     // Exécute les tâches quotidiennes et envoie les rappels.

@@ -20,7 +20,6 @@ import com.barkwalk.admin.service.BusinessSettingsService;
 import com.barkwalk.common.NotificationService;
 import com.barkwalk.dog.service.DogDossierService;
 import com.barkwalk.messaging.service.MessagingService;
-import com.barkwalk.payment.repository.PaymentRepository;
 import com.barkwalk.support.SecurityTestSupport;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
@@ -56,8 +55,6 @@ class BookingServiceTest {
     @Mock
     private BusinessSettingsService businessSettingsService;
     @Mock
-    private PaymentRepository paymentRepository;
-    @Mock
     private com.barkwalk.payment.repository.PaymentSessionRepository paymentSessionRepository;
     @Mock
     private com.barkwalk.payment.stripe.StripeGateway stripeGateway;
@@ -75,6 +72,8 @@ class BookingServiceTest {
     private com.barkwalk.auth.EmailVerificationService emailVerificationService;
     @Mock
     private com.barkwalk.user.repository.UserRepository userRepository;
+    @Mock
+    private com.barkwalk.payment.service.PaymentRefundService paymentRefundService;
 
     @InjectMocks
     private BookingService bookingService;
@@ -216,6 +215,7 @@ class BookingServiceTest {
         assertThat(response.status()).isEqualTo("CANCELLED_FREE");
         assertThat(booking.getCancelledByRole()).isEqualTo("USER");
         assertThat(booking.isCountsTowardMembershipQuota()).isFalse();
+        verify(paymentRefundService).refundFully(booking, "cancelled_free");
     }
 
     // Marque une réservation comme annulée tardivement dans les 24 heures.
@@ -234,6 +234,7 @@ class BookingServiceTest {
         assertThat(response.status()).isEqualTo("CANCELLED_LATE");
         assertThat(booking.isCountsTowardMembershipQuota()).isTrue();
         assertThat(booking.isCountsTowardOrgThreshold()).isTrue();
+        verify(paymentRefundService, org.mockito.Mockito.never()).refundFully(any(), any());
     }
 
     // Annule par staff, rembourse et notifie l'utilisateur.
@@ -257,12 +258,12 @@ class BookingServiceTest {
         when(bookingRepository.findById(3L)).thenReturn(Optional.of(booking));
         Walk walk = staffWalk(10L, 8);
         when(walkRepository.findById(10L)).thenReturn(Optional.of(walk));
-        when(paymentRepository.findByBookingId(3L)).thenReturn(Optional.empty());
 
         var response = bookingService.cancelByStaff(3L, "weather");
         assertThat(response.status()).isEqualTo("CANCELLED_FREE");
         assertThat(booking.getCancelledByRole()).isEqualTo("ADMIN");
         verify(notificationService).notifyWalkCancelledByStaff(10L, 1L, "weather");
+        verify(paymentRefundService).refundFully(booking, "weather");
     }
 
     // Confirme le paiement et passe le statut à confirmé.

@@ -16,8 +16,8 @@ import com.barkwalk.dog.domain.Dog;
 import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.dog.service.DogDossierService;
 import com.barkwalk.payment.domain.PaymentSession;
-import com.barkwalk.payment.repository.PaymentRepository;
 import com.barkwalk.payment.repository.PaymentSessionRepository;
+import com.barkwalk.payment.service.PaymentRefundService;
 import com.barkwalk.payment.stripe.StripeGateway;
 import com.barkwalk.messaging.service.MessagingService;
 import com.barkwalk.walk.domain.Walk;
@@ -48,7 +48,6 @@ public class BookingService {
     private final DogDossierService dogDossierService;
     private final DogWalkCompatibilityService compatibilityService;
     private final BusinessSettingsService businessSettingsService;
-    private final PaymentRepository paymentRepository;
     private final PaymentSessionRepository paymentSessionRepository;
     private final StripeGateway stripeGateway;
     private final NotificationService notificationService;
@@ -58,6 +57,7 @@ public class BookingService {
     private final MessagingService messagingService;
     private final EmailVerificationService emailVerificationService;
     private final UserRepository userRepository;
+    private final PaymentRefundService paymentRefundService;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -67,7 +67,6 @@ public class BookingService {
             DogDossierService dogDossierService,
             DogWalkCompatibilityService compatibilityService,
             BusinessSettingsService businessSettingsService,
-            PaymentRepository paymentRepository,
             PaymentSessionRepository paymentSessionRepository,
             StripeGateway stripeGateway,
             NotificationService notificationService,
@@ -76,7 +75,8 @@ public class BookingService {
             BookingResponseFactory bookingResponseFactory,
             MessagingService messagingService,
             EmailVerificationService emailVerificationService,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            PaymentRefundService paymentRefundService) {
         this.bookingRepository = bookingRepository;
         this.waitlistEntryRepository = waitlistEntryRepository;
         this.walkRepository = walkRepository;
@@ -84,7 +84,6 @@ public class BookingService {
         this.dogDossierService = dogDossierService;
         this.compatibilityService = compatibilityService;
         this.businessSettingsService = businessSettingsService;
-        this.paymentRepository = paymentRepository;
         this.paymentSessionRepository = paymentSessionRepository;
         this.stripeGateway = stripeGateway;
         this.notificationService = notificationService;
@@ -94,6 +93,7 @@ public class BookingService {
         this.messagingService = messagingService;
         this.emailVerificationService = emailVerificationService;
         this.userRepository = userRepository;
+        this.paymentRefundService = paymentRefundService;
     }
 
     // Verrouille la balade le temps de contrôler capacité et doublons (évite le surbooking).
@@ -241,7 +241,7 @@ public class BookingService {
         if (now.isBefore(freeUntil)) {
             // R4 : annulation gratuite jusqu'à X h avant.
             booking.setStatus("CANCELLED_FREE");
-            // Remboursement utilisateur : non branché Stripe (voir refundFully stub).
+            refundFully(booking, "cancelled_free");
         } else {
             // R4 : au-delà — pas de remboursement, balade comptée.
             booking.setStatus("CANCELLED_LATE");
@@ -303,25 +303,8 @@ public class BookingService {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed to cancel this booking");
     }
 
-    /**
-     * Remboursement intégral — <b>stub</b> tant que Stripe Refund n'est pas branché.
-     * Enregistre un marquage local {@code stub-full-refund} : ne pas considérer comme prod-ready.
-     */
     private void refundFully(Booking booking, String reason) {
-        if (!booking.isPaymentRequired() || booking.getPriceCents() <= 0) {
-            return;
-        }
-        paymentRepository.findByBookingId(booking.getId()).ifPresent(payment -> {
-            if (payment.getRefundedAt() != null) {
-                return;
-            }
-            payment.setRefundAmountCents(payment.getAmountCents());
-            payment.setRefundedAt(Instant.now());
-            payment.setRefundReason(reason);
-            // TODO(prod): appeler Stripe Refund API ; aujourd'hui aucun flux d'argent réel.
-            payment.setRefundProviderId("stub-full-refund");
-            paymentRepository.save(payment);
-        });
+        paymentRefundService.refundFully(booking, reason);
     }
 
     /** Confirmation serveur uniquement (webhook) — idempotente. */

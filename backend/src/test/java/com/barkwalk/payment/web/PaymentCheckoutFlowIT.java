@@ -221,6 +221,31 @@ class PaymentCheckoutFlowIT {
         assertThat(sessions).isEqualTo(1);
     }
 
+    @Test
+    void freeCancelRefundsPaidBooking() throws Exception {
+        String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER));
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/checkout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+        String payload = bookingPayload("evt_refund_" + bookingId, bookingId);
+        mockMvc.perform(post("/api/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Stripe-Signature", sign(payload, SECRET))
+                        .content(payload))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/bookings/" + bookingId + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk());
+
+        String bookingStatus = jdbc.queryForObject("SELECT status FROM bookings WHERE id = ?", String.class, bookingId);
+        String paymentStatus = jdbc.queryForObject(
+                "SELECT status FROM payments WHERE booking_id = ?", String.class, bookingId);
+        assertThat(bookingStatus).isEqualTo("CANCELLED_FREE");
+        assertThat(paymentStatus).isEqualTo("REFUNDED");
+        assertThat(stripeGateway.lastRefund.get()).isEqualTo("pi_checkout");
+    }
+
     private long insertUser(String userEmail) {
         return jdbc.queryForObject(
                 """
@@ -274,9 +299,11 @@ class PaymentCheckoutFlowIT {
             // pas d'appel réseau
         }
 
+        final AtomicReference<String> lastRefund = new AtomicReference<>();
+
         @Override
         public void refundPaymentIntent(String paymentIntentId, String idempotencyKey) {
-            // pas d'appel réseau
+            lastRefund.set(paymentIntentId);
         }
     }
 }

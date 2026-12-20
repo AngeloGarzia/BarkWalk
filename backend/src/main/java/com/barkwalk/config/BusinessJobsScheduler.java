@@ -7,6 +7,7 @@ import com.barkwalk.dog.service.DocumentReminderService;
 import com.barkwalk.dog.service.DogDossierService;
 import com.barkwalk.membership.service.MembershipService;
 import com.barkwalk.messaging.service.MessagingService;
+import com.barkwalk.payment.service.PaymentRefundService;
 import com.barkwalk.walk.service.WalkTomorrowReminderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ public class BusinessJobsScheduler {
     private final MessagingService messagingService;
     private final DocumentReminderService documentReminderService;
     private final WalkTomorrowReminderService walkTomorrowReminderService;
+    private final PaymentRefundService paymentRefundService;
 
     public BusinessJobsScheduler(
             BookingService bookingService,
@@ -36,7 +38,8 @@ public class BusinessJobsScheduler {
             MembershipService membershipService,
             MessagingService messagingService,
             DocumentReminderService documentReminderService,
-            WalkTomorrowReminderService walkTomorrowReminderService) {
+            WalkTomorrowReminderService walkTomorrowReminderService,
+            PaymentRefundService paymentRefundService) {
         this.bookingService = bookingService;
         this.waitlistService = waitlistService;
         this.dogDossierService = dogDossierService;
@@ -44,6 +47,15 @@ public class BusinessJobsScheduler {
         this.messagingService = messagingService;
         this.documentReminderService = documentReminderService;
         this.walkTomorrowReminderService = walkTomorrowReminderService;
+        this.paymentRefundService = paymentRefundService;
+    }
+
+    @Scheduled(fixedDelayString = "${barkwalk.jobs.refund-ms:600000}")
+    public void retryPendingRefunds() {
+        int retried = paymentRefundService.retryPendingRefunds();
+        if (retried > 0) {
+            log.info("Jobs: refundRetries={}", retried);
+        }
     }
 
     @Scheduled(fixedDelayString = "${barkwalk.jobs.core-ms:60000}")

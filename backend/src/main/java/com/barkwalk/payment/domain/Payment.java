@@ -22,6 +22,7 @@ public class Payment {
     @Column(name = "refund_provider_id") private String refundProviderId;
     @Column(name = "refunded_at") private Instant refundedAt;
     @Column(name = "refund_reason") private String refundReason;
+    @Column(name = "refund_attempts", nullable = false) private int refundAttempts;
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
     public Long getId() { return id; }
     public Long getUserId() { return userId; }
@@ -49,5 +50,7 @@ public class Payment {
     public void setRefundedAt(Instant refundedAt) { this.refundedAt = refundedAt; }
     public String getRefundReason() { return refundReason; }
     public void setRefundReason(String refundReason) { this.refundReason = refundReason; }
+    public int getRefundAttempts() { return refundAttempts; }
+    public void setRefundAttempts(int refundAttempts) { this.refundAttempts = refundAttempts; }
     public Instant getCreatedAt() { return createdAt; }
 }
