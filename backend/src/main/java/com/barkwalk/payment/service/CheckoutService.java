@@ -17,6 +17,7 @@ import com.barkwalk.payment.repository.PaymentSessionRepository;
 import com.barkwalk.payment.stripe.CheckoutSessionCreate;
 import com.barkwalk.payment.stripe.CheckoutSessionCreated;
 import com.barkwalk.payment.stripe.StripeGateway;
+import com.barkwalk.user.repository.UserRepository;
 import com.barkwalk.walk.domain.Walk;
 import com.barkwalk.walk.repository.WalkRepository;
 import java.time.Duration;
@@ -49,6 +50,7 @@ public class CheckoutService {
     private final AppPublicUrlProperties publicUrlProperties;
     private final MembershipPlanRepository membershipPlanRepository;
     private final MembershipRepository membershipRepository;
+    private final UserRepository userRepository;
     private final int checkoutExpiresMinutes;
 
     public CheckoutService(
@@ -61,6 +63,7 @@ public class CheckoutService {
             AppPublicUrlProperties publicUrlProperties,
             MembershipPlanRepository membershipPlanRepository,
             MembershipRepository membershipRepository,
+            UserRepository userRepository,
             @Value("${stripe.checkout.expires-minutes:30}") int checkoutExpiresMinutes) {
         this.bookingRepository = bookingRepository;
         this.walkRepository = walkRepository;
@@ -71,6 +74,7 @@ public class CheckoutService {
         this.publicUrlProperties = publicUrlProperties;
         this.membershipPlanRepository = membershipPlanRepository;
         this.membershipRepository = membershipRepository;
+        this.userRepository = userRepository;
         this.checkoutExpiresMinutes = checkoutExpiresMinutes;
     }
 
@@ -78,7 +82,7 @@ public class CheckoutService {
     public CheckoutUrlResponse startBookingCheckout(Long bookingId) {
         Long userId = SecurityUtils.currentUserId();
         emailVerificationService.requireVerified(userId);
-        Booking booking = bookingRepository.findById(bookingId)
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!booking.getUserId().equals(userId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -154,6 +158,9 @@ public class CheckoutService {
     public CheckoutUrlResponse startMembershipCheckout(Long planId) {
         Long userId = SecurityUtils.currentUserId();
         emailVerificationService.requireVerified(userId);
+        userRepository
+                .findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         MembershipPlan plan = membershipPlanRepository.findById(planId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found"));
         if (!plan.isActive()) {

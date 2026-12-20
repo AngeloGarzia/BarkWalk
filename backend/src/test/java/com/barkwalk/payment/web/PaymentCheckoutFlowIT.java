@@ -17,7 +17,15 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -178,6 +186,41 @@ class PaymentCheckoutFlowIT {
         assertThat(payments).isEqualTo(1);
     }
 
+    @Test
+    void concurrentCheckoutCreatesOneSession() throws Exception {
+        stripeGateway.creates.set(0);
+        String token = jwtService.createAccessToken(userId, email, Set.of(Role.USER));
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        List<Future<String>> futures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            futures.add(pool.submit(() -> {
+                try {
+                    start.await(5, TimeUnit.SECONDS);
+                    var result = mockMvc.perform(post("/api/bookings/" + bookingId + "/checkout")
+                                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                            .andReturn();
+                    assertThat(result.getResponse().getStatus()).isEqualTo(200);
+                    return result.getResponse().getContentAsString();
+                } finally {
+                    done.countDown();
+                }
+            }));
+        }
+        start.countDown();
+        assertThat(done.await(20, TimeUnit.SECONDS)).isTrue();
+        String first = futures.get(0).get(5, TimeUnit.SECONDS);
+        String second = futures.get(1).get(5, TimeUnit.SECONDS);
+        pool.shutdownNow();
+        assertThat(first).isEqualTo(second);
+        assertThat(first).contains("https://checkout.stripe.test/");
+        assertThat(stripeGateway.creates.get()).isEqualTo(1);
+        Integer sessions = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM payment_sessions WHERE booking_id = ?", Integer.class, bookingId);
+        assertThat(sessions).isEqualTo(1);
+    }
+
     private long insertUser(String userEmail) {
         return jdbc.queryForObject(
                 """
@@ -214,10 +257,12 @@ class PaymentCheckoutFlowIT {
 
     static class FakeStripeGateway implements StripeGateway {
         final AtomicReference<CheckoutSessionCreate> lastCreate = new AtomicReference<>();
+        final AtomicInteger creates = new AtomicInteger();
 
         @Override
         public CheckoutSessionCreated createCheckoutSession(CheckoutSessionCreate command) {
             lastCreate.set(command);
+            creates.incrementAndGet();
             String bookingId = command.metadata().get("booking_id");
             String sessionId = "cs_it_" + bookingId;
             return new CheckoutSessionCreated(

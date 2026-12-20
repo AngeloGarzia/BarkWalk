@@ -55,6 +55,8 @@ class CheckoutServiceTest {
     private com.barkwalk.membership.repository.MembershipPlanRepository membershipPlanRepository;
     @Mock
     private com.barkwalk.membership.repository.MembershipRepository membershipRepository;
+    @Mock
+    private com.barkwalk.user.repository.UserRepository userRepository;
 
     private CheckoutService checkoutService;
 
@@ -72,6 +74,7 @@ class CheckoutServiceTest {
                 urls,
                 membershipPlanRepository,
                 membershipRepository,
+                userRepository,
                 30);
         SecurityTestSupport.authenticate(9L, "u@example.com", Role.USER);
     }
@@ -84,7 +87,7 @@ class CheckoutServiceTest {
     @Test
     void startBookingCheckout_hidesForeignBooking() {
         Booking booking = pendingBooking(42L, 8L, 2000);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> checkoutService.startBookingCheckout(42L))
                 .isInstanceOf(ResponseStatusException.class)
@@ -97,7 +100,7 @@ class CheckoutServiceTest {
     void startBookingCheckout_rejectsNonPendingStatus() {
         Booking booking = pendingBooking(42L, 9L, 2000);
         booking.setStatus("CONFIRMED");
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> checkoutService.startBookingCheckout(42L))
                 .isInstanceOf(ResponseStatusException.class)
@@ -108,7 +111,7 @@ class CheckoutServiceTest {
     @Test
     void startBookingCheckout_readsAmountFromDatabase() {
         Booking booking = pendingBooking(42L, 9L, 1800);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
         when(paymentSessionRepository.findByBookingIdOrderByAttemptDesc(42L)).thenReturn(List.of());
         Walk walk = new Walk();
@@ -138,7 +141,7 @@ class CheckoutServiceTest {
     @Test
     void startBookingCheckout_reusesOpenSession() {
         Booking booking = pendingBooking(42L, 9L, 2000);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
         PaymentSession open = new PaymentSession();
         open.setStatus("OPEN");
@@ -154,7 +157,7 @@ class CheckoutServiceTest {
     @Test
     void startBookingCheckout_rejectsFourthAttempt() {
         Booking booking = pendingBooking(42L, 9L, 2000);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.empty());
         PaymentSession last = new PaymentSession();
         last.setStatus("EXPIRED");
@@ -177,6 +180,7 @@ class CheckoutServiceTest {
         setField(plan, "priceCents", 4900);
         setField(plan, "currency", "EUR");
         setField(plan, "active", true);
+        when(userRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(new com.barkwalk.user.domain.User()));
         when(membershipPlanRepository.findById(3L)).thenReturn(Optional.of(plan));
         when(membershipRepository.findFirstByUserIdAndStatusOrderByCreatedAtDesc(9L, "ACTIVE"))
                 .thenReturn(Optional.empty());
@@ -208,7 +212,7 @@ class CheckoutServiceTest {
     void startBookingCheckout_rejectsExpiredPaymentWindow() {
         Booking booking = pendingBooking(42L, 9L, 2000);
         booking.setPaymentExpiresAt(Instant.now().minusSeconds(5));
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> checkoutService.startBookingCheckout(42L))
                 .isInstanceOf(ResponseStatusException.class)
@@ -220,7 +224,7 @@ class CheckoutServiceTest {
     @Test
     void startBookingCheckout_rejectsAlreadyPaid() {
         Booking booking = pendingBooking(42L, 9L, 2000);
-        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(booking));
         Payment payment = new Payment();
         payment.setStatus("SUCCEEDED");
         when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(payment));
