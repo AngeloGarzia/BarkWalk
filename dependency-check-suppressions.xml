@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suppressions OWASP Dependency-Check.
+  Toute suppression doit être justifiée et datée (CVE, motif, date, auteur).
+  Ne pas ajouter d'entrée sans cette justification.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

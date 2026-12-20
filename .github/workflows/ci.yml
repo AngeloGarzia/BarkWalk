@@ -58,6 +58,9 @@ jobs:
         run: npm ci
 
       - name: npm audit
+        run: npm audit --audit-level=critical
+
+      - name: npm audit high (report)
         run: npm audit --audit-level=high
         continue-on-error: true
 

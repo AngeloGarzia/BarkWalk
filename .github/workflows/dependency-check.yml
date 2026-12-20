@@ -21,4 +21,17 @@ jobs:
           cache: maven
 
       - name: OWASP Dependency-Check
-        run: mvn -B -pl backend org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=11
+        run: >
+          mvn -B -pl backend org.owasp:dependency-check-maven:12.1.0:check
+          -DfailBuildOnCVSS=9
+          -DsuppressionFile=${{ github.workspace }}/dependency-check-suppressions.xml
+
+      - name: Upload Dependency-Check HTML report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-check-report
+          path: |
+            backend/target/dependency-check-report.html
+            target/dependency-check-report.html
+          if-no-files-found: warn
