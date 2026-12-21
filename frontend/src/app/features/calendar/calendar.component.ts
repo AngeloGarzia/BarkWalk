@@ -1,4 +1,4 @@
-// Agenda admin / organisateur — grille horaire mobile-first (jour → semaine).
+// Agenda admin / organisateur — grille horaire, vue mois par défaut.
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
@@ -1848,7 +1848,7 @@ export class CalendarComponent implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly walks = signal<CalWalk[]>([]);
   protected readonly anchor = signal(startOfDay(new Date()));
-  protected readonly viewMode = signal<'day' | 'week' | 'month'>('day');
+  protected readonly viewMode = signal<'day' | 'week' | 'month'>('month');
   protected readonly now = signal(new Date());
   protected readonly clusterSheet = signal<EventCluster | null>(null);
   protected readonly detailOpen = signal(false);
@@ -1918,10 +1918,6 @@ export class CalendarComponent implements OnInit {
   protected readonly mobileDayList = computed(() => this.eventsForDay(this.anchor()));
 
   ngOnInit(): void {
-    this.applyResponsiveDefault();
-    fromEvent(window, 'resize')
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.applyResponsiveDefault(false));
     fromEvent<KeyboardEvent>(window, 'keydown')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((e) => {
@@ -2260,11 +2256,4 @@ export class CalendarComponent implements OnInit {
     };
   }
 
-  private applyResponsiveDefault(force = true): void {
-    if (!force) {
-      return;
-    }
-    const wide = window.matchMedia('(min-width: 720px)').matches;
-    this.viewMode.set(wide ? 'week' : 'day');
-  }
 }

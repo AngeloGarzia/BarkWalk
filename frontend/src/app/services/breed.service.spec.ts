@@ -18,23 +18,19 @@ describe('BreedService', () => {
 
   afterEach(() => http.verify());
 
-  // Enrichit le catalogue distant avec les races locales.
-  it('ajoute les races de repli au catalogue', () => {
+  it('charge le catalogue officiel des races', () => {
     let names: string[] = [];
     service.listBreeds().subscribe((list) => (names = list));
-    const req = http.expectOne((r) => r.url.startsWith('https://dogapi.dog/api/v2/breeds'));
-    req.flush({
-      data: [{ id: '1', type: 'breed', attributes: { name: 'Beagle' } }],
-    });
+    const req = http.expectOne('/api/breeds');
+    req.flush(['Beagle', 'Croisé / Mixte']);
     expect(names).toContain('Beagle');
     expect(names).toContain('Croisé / Mixte');
   });
 
-  // Conserve un minimum de races si l’API distante échoue.
   it('retombe sur les races locales en erreur', () => {
     let names: string[] = [];
     service.listBreeds().subscribe((list) => (names = list));
-    http.expectOne((r) => r.url.startsWith('https://dogapi.dog/api/v2/breeds')).flush('err', {
+    http.expectOne('/api/breeds').flush('err', {
       status: 500,
       statusText: 'Error',
     });

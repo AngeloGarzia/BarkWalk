@@ -116,7 +116,7 @@ class WikimediaImageClientTest {
     void downloadForImport_fetchesAllowlistedJpeg() {
         server.expect(requestTo(Matchers.containsString("titles=")))
                 .andRespond(withSuccess(infoJson(1200, "CC BY-SA 4.0"), MediaType.APPLICATION_JSON));
-        server.expect(requestTo("https://upload.wikimedia.org/wikipedia/commons/p.jpg"))
+        server.expect(requestTo("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg"))
                 .andRespond(withSuccess(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01}, MediaType.IMAGE_JPEG));
 
         DownloadedWebImage downloaded = client.downloadForImport("File:Parc.jpg");
@@ -128,6 +128,27 @@ class WikimediaImageClientTest {
         assertThat(downloaded.licenseUrl()).isEqualTo("https://creativecommons.org/licenses/by-sa/4.0/");
         assertThat(downloaded.sourceUrl()).contains("commons.wikimedia.org");
         server.verify();
+    }
+
+    // Télécharge une vignette JPEG depuis un hôte Wikimedia autorisé.
+    @Test
+    void downloadThumb_fetchesAllowlistedJpeg() {
+        server.expect(requestTo("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg"))
+                .andRespond(withSuccess(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01}, MediaType.IMAGE_JPEG));
+
+        var thumb = client.downloadThumb("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg");
+
+        assertThat(thumb.contentType()).isEqualTo("image/jpeg");
+        assertThat(thumb.bytes()).startsWith((byte) 0xFF, (byte) 0xD8);
+        server.verify();
+    }
+
+    @Test
+    void downloadThumb_rejectsForeignHost() {
+        assertThatThrownBy(() -> client.downloadThumb("https://evil.example/a.jpg"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -149,7 +170,7 @@ class WikimediaImageClientTest {
     void downloadForImport_rejectsRedirectToForeignHost() {
         server.expect(requestTo(Matchers.containsString("titles=")))
                 .andRespond(withSuccess(infoJson(1200, "CC0"), MediaType.APPLICATION_JSON));
-        server.expect(requestTo("https://upload.wikimedia.org/wikipedia/commons/p.jpg"))
+        server.expect(requestTo("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg"))
                 .andRespond(withStatus(HttpStatus.FOUND)
                         .location(URI.create("https://evil.example/steal.jpg")));
 

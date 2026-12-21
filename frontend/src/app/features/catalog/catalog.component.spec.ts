@@ -83,4 +83,12 @@ describe('CatalogComponent', () => {
     const fixture = TestBed.createComponent(CatalogComponent);
     expect(fixture.componentInstance).toBeTruthy();
   });
+
+  it('Invite à choisir une ville ou un code postal.', () => {
+    const fixture = TestBed.createComponent(CatalogComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Sélectionnez une ville ou un code postal pour filtrer ou pour commencer à créer une balade',
+    );
+  });
 });

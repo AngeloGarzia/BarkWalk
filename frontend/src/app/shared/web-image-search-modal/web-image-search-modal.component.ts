@@ -78,7 +78,7 @@ export interface WebImageHit {
                   [disabled]="importing() || remaining <= 0"
                   [attr.aria-label]="'Ajouter ' + hit.title"
                 >
-                  <img [src]="hit.thumbUrl" [alt]="hit.title" referrerpolicy="no-referrer" />
+                  <img [src]="thumbSrc(hit)" [alt]="hit.title" />
                   <span class="caption">{{ hit.title }}</span>
                   @if (hit.license) {
                     <span class="license">{{ hit.license }}</span>
@@ -261,6 +261,18 @@ export class WebImageSearchModalComponent implements OnInit {
   protected onBackdrop(event: Event): void {
     event.stopPropagation();
     this.closed.emit();
+  }
+
+  // Les vignettes passent par l'API pour s'afficher même si le navigateur bloque Wikimedia.
+  protected thumbSrc(hit: WebImageHit): string {
+    const raw = hit.thumbUrl?.trim() ?? '';
+    if (!raw) {
+      return '';
+    }
+    if (raw.startsWith('/api/web-images/thumb?')) {
+      return raw;
+    }
+    return '/api/web-images/thumb?url=' + encodeURIComponent(raw);
   }
 
   protected search(): void {

@@ -5,6 +5,14 @@ export interface DogPhoto {
   sortOrder: number;
 }
 
+export interface DogDocument {
+  id: number;
+  docType: string;
+  signedUrl?: string | null;
+  expiresAt?: string | null;
+  status: string;
+}
+
 export interface Dog {
   id: number;
   name: string;

@@ -1,6 +1,7 @@
 package com.barkwalk.user.service;
 
 import com.barkwalk.common.AuditService;
+import com.barkwalk.common.NotificationService;
 import com.barkwalk.common.Role;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.storage.StorageService;
@@ -36,18 +37,21 @@ public class ProfileService {
     private final ProfilePhotoRepository photoRepository;
     private final StorageService storageService;
     private final AuditService auditService;
+    private final NotificationService notificationService;
 
     public ProfileService(
             ProfileRepository profileRepository,
             UserRepository userRepository,
             ProfilePhotoRepository photoRepository,
             StorageService storageService,
-            AuditService auditService) {
+            AuditService auditService,
+            NotificationService notificationService) {
         this.profileRepository = profileRepository;
         this.userRepository = userRepository;
         this.photoRepository = photoRepository;
         this.storageService = storageService;
         this.auditService = auditService;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +90,7 @@ public class ProfileService {
                     "PROFILE",
                     id,
                     "Modification sensible — revalidation admin requise");
+            notificationService.notifyProfileReviewInProgress(id);
         }
 
         return toResponse(user, profile);

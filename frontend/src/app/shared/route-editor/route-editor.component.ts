@@ -37,18 +37,27 @@ export interface RouteGeoJson {
   template: `
     <div class="route-editor">
       <div class="toolbar">
-        <p class="hint">Cliquez sur la carte pour ajouter des points (min. 2).</p>
+        <p class="hint">
+          @if (locked) {
+            Choisissez d’abord un point de rendez-vous sur la carte.
+          } @else {
+            Le point de rendez-vous est le départ. Cliquez pour ajouter la suite du parcours.
+          }
+        </p>
         <div class="actions">
-          <button type="button" class="btn-ghost" (click)="undo()" [disabled]="coordinates().length === 0">
+          <button type="button" class="btn-ghost" (click)="undo()" [disabled]="locked || coordinates().length <= minPoints()">
             Annuler
           </button>
-          <button type="button" class="btn-ghost" (click)="clear()" [disabled]="coordinates().length === 0">
+          <button type="button" class="btn-ghost" (click)="clear()" [disabled]="locked || coordinates().length <= minPoints()">
             Effacer
           </button>
         </div>
       </div>
-      <div class="map-wrap">
+      <div class="map-wrap" [class.locked]="locked" [attr.aria-disabled]="locked">
         <div #mapContainer class="map" role="application" aria-label="Éditeur de parcours"></div>
+        @if (locked) {
+          <div class="lock-overlay" aria-hidden="true"></div>
+        }
       </div>
       <p class="count">
         {{ coordinates().length }} point{{ coordinates().length === 1 ? '' : 's' }}
@@ -112,6 +121,20 @@ export interface RouteGeoJson {
         inset: 0;
         cursor: crosshair;
       }
+      .map-wrap.locked {
+        filter: grayscale(1);
+      }
+      .map-wrap.locked .map {
+        cursor: default;
+        pointer-events: none;
+      }
+      .lock-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        background: rgba(120, 128, 120, 0.48);
+        pointer-events: none;
+      }
       .count {
         margin: 0;
         font-size: 0.78rem;
@@ -129,6 +152,11 @@ export interface RouteGeoJson {
         border: 2px solid #fff;
         box-shadow: 0 1px 4px rgba(31, 61, 34, 0.35);
       }
+      :host ::ng-deep .bw-route-vertex.start {
+        width: 16px;
+        height: 16px;
+        background: #c45c26;
+      }
       :host ::ng-deep .maplibregl-ctrl-attrib {
         font-size: 9px;
       }
@@ -140,6 +168,10 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
 
   @Input() center: { lat: number; lng: number } | null = null;
   @Input() initialRoute: RouteGeoJson | null = null;
+  /** Point de rendez-vous : départ imposé du tracé. */
+  @Input() startPoint: { lat: number; lng: number } | null = null;
+  /** Carte grisée tant que le rendez-vous n’est pas choisi. */
+  @Input() locked = false;
 
   @Output() readonly routeChange = new EventEmitter<RouteGeoJson | null>();
   /** Distance en mètres du tracé courant (0 si moins de 2 points). */
@@ -154,6 +186,7 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
   private markers: Marker[] = [];
   private resizeObserver?: ResizeObserver;
   private clickHandler?: (e: MapMouseEvent) => void;
+  private appliedStart: RouteLngLat | null = null;
 
   ngAfterViewInit(): void {
     setWorkerUrl(new URL('maplibre-gl-worker.mjs', document.baseURI).href);
@@ -175,6 +208,9 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
     this.clickHandler = (e: MapMouseEvent) => {
+      if (this.locked || !this.startLngLat()) {
+        return;
+      }
       const next: RouteLngLat = [e.lngLat.lng, e.lngLat.lat];
       this.coordinates.update((pts) => [...pts, next]);
       this.syncMap();
@@ -202,6 +238,7 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
       if (this.initialRoute?.coordinates?.length) {
         this.coordinates.set([...this.initialRoute.coordinates]);
       }
+      this.applyStartPoint();
       this.syncMap();
       this.refreshMetrics(false);
       this.flyToCenter();
@@ -212,6 +249,20 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['startPoint'] || changes['locked']) {
+      const next = this.locked ? null : this.startLngLat();
+      const startChanged = !sameNullablePoint(next, this.appliedStart);
+      const lockedChanged =
+        !!changes['locked'] &&
+        changes['locked'].previousValue !== changes['locked'].currentValue;
+      if (startChanged || lockedChanged) {
+        this.applyStartPoint();
+        this.syncMap();
+        this.refreshMetrics(true);
+        this.emitRoute();
+        this.flyToCenter();
+      }
+    }
     if (changes['center'] && !changes['center'].firstChange) {
       this.flyToCenter();
     }
@@ -226,14 +277,25 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
     this.map?.remove();
   }
 
+  protected minPoints(): number {
+    return this.startLngLat() ? 1 : 0;
+  }
+
   protected undo(): void {
+    if (this.locked || this.coordinates().length <= this.minPoints()) {
+      return;
+    }
     this.coordinates.update((pts) => pts.slice(0, -1));
     this.syncMap();
     this.emitRoute();
   }
 
   protected clear(): void {
-    this.coordinates.set([]);
+    if (this.locked) {
+      return;
+    }
+    const start = this.startLngLat();
+    this.coordinates.set(start ? [start] : []);
     this.syncMap();
     this.emitRoute();
   }
@@ -278,11 +340,11 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
     );
 
     this.clearMarkers();
-    for (const [lng, lat] of coords) {
+    coords.forEach(([lng, lat], index) => {
       const el = document.createElement('div');
-      el.className = 'bw-route-vertex';
+      el.className = index === 0 ? 'bw-route-vertex start' : 'bw-route-vertex';
       this.markers.push(new Marker({ element: el }).setLngLat([lng, lat]).addTo(map));
-    }
+    });
 
     if (coords.length >= 2) {
       const bounds = new LngLatBounds();
@@ -293,15 +355,56 @@ export class RouteEditorComponent implements AfterViewInit, OnChanges, OnDestroy
     }
   }
 
+  private applyStartPoint(): void {
+    const next = this.locked ? null : this.startLngLat();
+    const prev = this.appliedStart;
+    this.appliedStart = next;
+
+    if (!next) {
+      if (prev || this.locked) {
+        this.coordinates.set([]);
+      }
+      return;
+    }
+
+    const pts = [...this.coordinates()];
+    if (pts.length === 0) {
+      this.coordinates.set([next]);
+      return;
+    }
+    if (prev && samePoint(pts[0], prev)) {
+      pts[0] = next;
+      this.coordinates.set(dedupeConsecutive(pts));
+      return;
+    }
+    if (samePoint(pts[0], next)) {
+      return;
+    }
+    this.coordinates.set([next, ...pts.filter((point) => !samePoint(point, next))]);
+  }
+
+  private startLngLat(): RouteLngLat | null {
+    const start = this.startPoint;
+    if (
+      !start ||
+      !Number.isFinite(start.lat) ||
+      !Number.isFinite(start.lng)
+    ) {
+      return null;
+    }
+    return [start.lng, start.lat];
+  }
+
   private flyToCenter(): void {
     const map = this.map;
     if (!map || !this.mapReady) {
       return;
     }
-    if (this.coordinates().length > 0) {
+    if (this.coordinates().length > 1) {
       return;
     }
-    const c = this.resolveCenter();
+    const start = this.startLngLat();
+    const c = start ? { lat: start[1], lng: start[0] } : this.resolveCenter();
     map.flyTo({ center: [c.lng, c.lat], zoom: 13, duration: 500 });
   }
 
@@ -357,6 +460,28 @@ export function estimateWalkMinutes(meters: number): number {
   const raw = (meters / 1000 / WALK_SPEED_KMH) * 60;
   const rounded = Math.round(raw / 5) * 5;
   return Math.min(180, Math.max(15, rounded));
+}
+
+function samePoint(a: RouteLngLat, b: RouteLngLat): boolean {
+  return Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+}
+
+function sameNullablePoint(a: RouteLngLat | null, b: RouteLngLat | null): boolean {
+  if (a == null || b == null) {
+    return a == null && b == null;
+  }
+  return samePoint(a, b);
+}
+
+function dedupeConsecutive(points: RouteLngLat[]): RouteLngLat[] {
+  const out: RouteLngLat[] = [];
+  for (const point of points) {
+    const last = out[out.length - 1];
+    if (!last || !samePoint(last, point)) {
+      out.push(point);
+    }
+  }
+  return out;
 }
 
 function haversineMeters(a: RouteLngLat, b: RouteLngLat): number {

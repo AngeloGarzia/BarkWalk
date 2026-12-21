@@ -24,7 +24,7 @@ import {
   setWorkerUrl,
 } from 'maplibre-gl';
 import { AuthService } from '../../core/auth.service';
-import { bookingStatusLabel, walkTypeLabel } from '../../shared/labels';
+import { bookingStatusLabel, homeRoleBadge, walkTypeLabel } from '../../shared/labels';
 import { basemapStyle } from '../../shared/map/basemap-style';
 import { WalkDifficultyBarComponent } from '../../shared/walk-difficulty-bar/walk-difficulty-bar.component';
 import { WalkParticipantsComponent } from '../../shared/walk-participants/walk-participants.component';
@@ -117,7 +117,7 @@ interface HomeBooking {
             <app-brand-logo [stacked]="true" />
           </a>
           @if (loggedIn()) {
-            <span class="member-pill">{{ membershipLabel() }}</span>
+            <span class="member-pill" [attr.data-role]="membershipRole()">{{ membershipLabel() }}</span>
           } @else {
             <a routerLink="/login" class="login-link">Connexion</a>
           }
@@ -406,6 +406,33 @@ interface HomeBooking {
         font-size: 0.75rem;
         font-weight: 800;
         white-space: nowrap;
+        max-width: 11.5rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .member-pill[data-role='USER'] {
+        background: #5c6b58;
+      }
+
+      .member-pill[data-role='MEMBER'] {
+        background: #4b7750;
+      }
+
+      .member-pill[data-role='COMMUNITY_ORG'] {
+        background: #2c6b66;
+      }
+
+      .member-pill[data-role='WALKER_STAFF'] {
+        background: #b86a12;
+      }
+
+      .member-pill[data-role='WALKER_INDEP'] {
+        background: #c45a16;
+      }
+
+      .member-pill[data-role='ADMIN'] {
+        background: #3f4d86;
       }
 
       .hero h1 {
@@ -502,7 +529,49 @@ interface HomeBooking {
       }
 
       .bw-search {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        width: 100%;
+        min-height: 2.9rem;
+        padding: 0.55rem 1.05rem;
+        background: var(--surface);
+        border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+        border-radius: var(--radius-pill);
+        box-shadow: var(--shadow-sm);
+        color: var(--muted);
+        font-size: 0.92rem;
         animation: rise 0.5s ease 0.08s both;
+      }
+
+      .bw-search:focus-within {
+        border-color: var(--forest);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--forest) 16%, transparent);
+      }
+
+      .bw-search input {
+        flex: 1;
+        appearance: none;
+        -webkit-appearance: none;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--ink);
+        font-family: var(--font-body);
+        font-size: 0.92rem;
+        min-width: 0;
+        padding: 0;
+      }
+
+      .bw-search input::placeholder {
+        color: #8f988c;
+      }
+
+      .bw-search input::-webkit-search-decoration,
+      .bw-search input::-webkit-search-cancel-button,
+      .bw-search input::-webkit-search-results-button,
+      .bw-search input::-webkit-search-results-decoration {
+        -webkit-appearance: none;
       }
 
       .next-walk {
@@ -913,6 +982,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly rateableWalk = signal<RateableWalk | null>(null);
   protected readonly firstName = signal('là');
   protected readonly membershipLabel = signal('Invité · découverte');
+  protected readonly membershipRole = signal('USER');
   protected readonly cityHint = signal<string | null>(null);
   protected readonly pulsedWalkId = signal<number | null>(null);
   protected readonly loggedIn = this.auth.loggedIn;
@@ -1036,13 +1106,11 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
     if (this.auth.loggedIn()) {
+      this.applyRoleBadge(this.auth.roles());
       this.http.get<UserProfileLite>('/api/me/profile').subscribe({
         next: (p) => {
           this.firstName.set(p.firstName || 'là');
-          const isMember = (p.roles ?? []).some((r) =>
-            ['ROLE_MEMBER', 'MEMBER', 'ROLE_USER', 'USER'].includes(r),
-          );
-          this.membershipLabel.set(isMember ? 'Adhérente · Club' : 'Compte · Bark & Walk');
+          this.applyRoleBadge(p.roles ?? this.auth.roles());
         },
         error: () => {
           this.firstName.set('là');
@@ -1316,6 +1384,12 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     map.flyTo({ center: [2.5, 46.6], zoom: 5.1, duration: 700 });
+  }
+
+  private applyRoleBadge(roles: string[] | null | undefined): void {
+    const badge = homeRoleBadge(roles);
+    this.membershipRole.set(badge.role);
+    this.membershipLabel.set(badge.label);
   }
 
   private highlightMarker(walkId: number): void {

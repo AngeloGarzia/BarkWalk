@@ -285,6 +285,15 @@ public class AuthService {
         }
     }
 
+    @Transactional
+    public TokenResponse issueSession(User user) {
+        return issueTokens(user);
+    }
+
+    public void assertPasswordPolicy(String password) {
+        assertPasswordBytes(password);
+    }
+
     // Seule l'empreinte SHA-256 du refresh est enregistrée ; le client reçoit la valeur brute une fois.
     private TokenResponse issueTokens(User user) {
         return issueTokens(user, UUID.randomUUID());

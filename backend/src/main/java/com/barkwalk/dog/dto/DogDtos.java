@@ -48,4 +48,15 @@ public final class DogDtos {
             @NotNull DocType docType, @NotBlank @Size(max = 120) String filename, LocalDate expiresAt) {}
     public record DocumentResponse(Long id, String docType, String signedUrl, String uploadUrl, LocalDate expiresAt, String status) {}
     public record RefuseRequest(@NotBlank String reason) {}
+
+    /** Fiche complète d’un chien en attente, avec le maître, pour la validation admin. */
+    public record AdminPendingDogResponse(
+            Long id, String name, String breed, LocalDate birthDate, String sex, boolean sterilized,
+            BigDecimal weightKg, String sizeCategory, String identificationNumber, String energyLevel,
+            String sociabilityDogs, String sociabilityHumans, String recallLevel, String leashPulling,
+            String attentionNotes, String dangerCategory, String dossierStatus, String refusalReason,
+            Instant createdAt, List<PhotoResponse> photos, String avatarKey,
+            Long ownerUserId, String ownerFirstName, String ownerLastName, List<String> ownerRoles,
+            List<DocumentResponse> documents
+    ) {}
 }

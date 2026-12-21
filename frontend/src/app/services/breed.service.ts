@@ -1,17 +1,7 @@
-// Catalogue de races via Dog API (https://dogapi.dog) — gratuit, sans clé.
+// Catalogue de races officielles FCI via l’API BarkWalk (proxy Dog API).
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of, shareReplay } from 'rxjs';
-
-interface DogApiBreed {
-  id: string;
-  type: string;
-  attributes: { name: string };
-}
-
-interface DogApiBreedsResponse {
-  data: DogApiBreed[];
-}
 
 const EXTRA_BREEDS = ['Croisé / Mixte', 'Race inconnue'];
 
@@ -19,22 +9,14 @@ const EXTRA_BREEDS = ['Croisé / Mixte', 'Race inconnue'];
 export class BreedService {
   private readonly http = inject(HttpClient);
 
-  private readonly breeds$: Observable<string[]> = this.http
-    .get<DogApiBreedsResponse>('https://dogapi.dog/api/v2/breeds', {
-      params: { 'page[size]': '1000' },
-    })
-    .pipe(
-      map((res) => {
-        const names = (res.data ?? [])
-          .map((b) => b.attributes?.name?.trim())
-          .filter((n): n is string => !!n);
-        return [...EXTRA_BREEDS, ...names].sort((a, b) =>
-          a.localeCompare(b, 'fr', { sensitivity: 'base' }),
-        );
-      }),
-      catchError(() => of([...EXTRA_BREEDS])),
-      shareReplay({ bufferSize: 1, refCount: false }),
-    );
+  private readonly breeds$: Observable<string[]> = this.http.get<string[]>('/api/breeds').pipe(
+    map((names) => {
+      const cleaned = (names ?? []).map((name) => name.trim()).filter((name) => !!name);
+      return cleaned.length ? cleaned : [...EXTRA_BREEDS];
+    }),
+    catchError(() => of([...EXTRA_BREEDS])),
+    shareReplay({ bufferSize: 1, refCount: false }),
+  );
 
   listBreeds(): Observable<string[]> {
     return this.breeds$;

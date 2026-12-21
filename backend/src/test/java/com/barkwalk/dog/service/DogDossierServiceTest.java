@@ -140,6 +140,37 @@ class DogDossierServiceTest {
         verify(bookingRepository, never()).save(any());
     }
 
+    // L’approbation admin valide les pièces déposées et encore valables.
+    @Test
+    void acceptRequiredDocumentsForAdmin_validatesPendingDocs() {
+        DogDocument vaccine = pendingDoc("VACCINATION", LocalDate.now().plusMonths(6));
+        DogDocument insurance = pendingDoc("INSURANCE", LocalDate.now().plusMonths(6));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of(vaccine, insurance));
+        when(documentRepository.save(any(DogDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        dogDossierService.acceptRequiredDocumentsForAdmin(5L);
+
+        assertThat(vaccine.getStatus()).isEqualTo("VALIDATED");
+        assertThat(insurance.getStatus()).isEqualTo("VALIDATED");
+        verify(documentRepository).save(vaccine);
+        verify(documentRepository).save(insurance);
+    }
+
+    // Refuse l’approbation si un justificatif manque.
+    @Test
+    void acceptRequiredDocumentsForAdmin_rejectsMissingInsurance() {
+        when(documentRepository.findByDogId(5L))
+                .thenReturn(List.of(pendingDoc("VACCINATION", LocalDate.now().plusMonths(6))));
+
+        assertThatThrownBy(() -> dogDossierService.acceptRequiredDocumentsForAdmin(5L))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(rse.getReason()).contains("assurance");
+                });
+    }
+
     // Exige les deux types de documents obligatoires.
     @Test
     void hasValidRequiredDocuments_requiresBothTypes() {
@@ -161,12 +192,18 @@ class DogDossierServiceTest {
     }
 
     private static DogDocument validatedDoc(String type, LocalDate expiresAt) {
+        DogDocument doc = pendingDoc(type, expiresAt);
+        doc.setStatus("VALIDATED");
+        return doc;
+    }
+
+    private static DogDocument pendingDoc(String type, LocalDate expiresAt) {
         DogDocument doc = new DogDocument();
         doc.setDogId(5L);
         doc.setDocType(type);
         doc.setStorageKey("dogs/5/" + type.toLowerCase() + "-aaaaaaaaaaaaaaaa.pdf");
         doc.setExpiresAt(expiresAt);
-        doc.setStatus("VALIDATED");
+        doc.setStatus("PENDING");
         return doc;
     }
 

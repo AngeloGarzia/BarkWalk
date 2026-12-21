@@ -7,37 +7,68 @@ import { signal } from '@angular/core';
 // CommunityWalkModal intègre MeetingPointMapPickerComponent et RouteEditorComponent
 // qui utilisent tous deux MapLibre.
 vi.mock('maplibre-gl', () => ({
-  Map: vi.fn().mockImplementation(() => ({
-    on: vi.fn().mockReturnThis(),
-    once: vi.fn().mockImplementation((_e: string, cb: () => void) => cb()),
-    addControl: vi.fn(),
-    addSource: vi.fn(),
-    addLayer: vi.fn(),
-    getSource: vi.fn().mockReturnValue({ setData: vi.fn() }),
-    remove: vi.fn(),
-    resize: vi.fn(),
-    flyTo: vi.fn(),
-    fitBounds: vi.fn(),
-    getZoom: vi.fn().mockReturnValue(13),
-    easeTo: vi.fn(),
-  })),
-  Marker: vi.fn().mockImplementation(() => ({
-    setLngLat: vi.fn().mockReturnThis(),
-    setPopup: vi.fn().mockReturnThis(),
-    addTo: vi.fn().mockReturnThis(),
-    remove: vi.fn(),
-    getElement: vi.fn().mockReturnValue(document.createElement('div')),
-    getLngLat: vi.fn().mockReturnValue({ lng: 2.3, lat: 48.8 }),
-    on: vi.fn().mockReturnThis(),
-  })),
-  NavigationControl: vi.fn(),
-  Popup: vi.fn().mockImplementation(() => ({
-    setHTML: vi.fn().mockReturnThis(),
-    setLngLat: vi.fn().mockReturnThis(),
-  })),
-  LngLatBounds: vi.fn().mockImplementation(() => ({ extend: vi.fn().mockReturnThis() })),
-  setWorkerUrl: vi.fn(),
-  GeoJSONSource: vi.fn(),
+  Map: class {
+    on() {
+      return this;
+    }
+    off() {
+      return this;
+    }
+    once(_e: string, cb: () => void) {
+      cb();
+    }
+    addControl() {}
+    addSource() {}
+    addLayer() {}
+    getSource() {
+      return { setData() {} };
+    }
+    remove() {}
+    resize() {}
+    flyTo() {}
+    fitBounds() {}
+    getZoom() {
+      return 13;
+    }
+    easeTo() {}
+  },
+  Marker: class {
+    setLngLat() {
+      return this;
+    }
+    setPopup() {
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+    remove() {}
+    getElement() {
+      return document.createElement('div');
+    }
+    getLngLat() {
+      return { lng: 2.3, lat: 48.8 };
+    }
+    on() {
+      return this;
+    }
+  },
+  NavigationControl: class {},
+  Popup: class {
+    setHTML() {
+      return this;
+    }
+    setLngLat() {
+      return this;
+    }
+  },
+  LngLatBounds: class {
+    extend() {
+      return this;
+    }
+  },
+  setWorkerUrl: () => undefined,
+  GeoJSONSource: class {},
 }));
 
 import { CommunityWalkModalComponent } from './community-walk-modal.component';
@@ -65,6 +96,12 @@ describe('CommunityWalkModalComponent', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver;
+
     await TestBed.configureTestingModule({
       imports: [CommunityWalkModalComponent],
       providers: [
@@ -108,5 +145,56 @@ describe('CommunityWalkModalComponent', () => {
     httpMock.match('/api/meeting-points').forEach((r) => r.flush([]));
     const comp = fixture.componentInstance as any;
     expect(comp.form.invalid).toBe(true);
+  });
+
+  it('Garde la carte parcours grisée sans point de rendez-vous.', () => {
+    const fixture = TestBed.createComponent(CommunityWalkModalComponent);
+    fixture.componentInstance.city = {
+      id: 1,
+      name: 'Lyon',
+      postalCode: '69001',
+      lat: 45.75,
+      lng: 4.85,
+    };
+    fixture.componentInstance.walk = null;
+    fixture.detectChanges();
+    httpMock.expectOne('/api/meeting-points?cityId=1').flush([
+      { id: 11, cityId: 1, name: 'Parc', address: 'Lyon', lat: 45.76, lng: 4.84 },
+      { id: 12, cityId: 1, name: 'Berges', address: 'Lyon', lat: 45.77, lng: 4.83 },
+    ]);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.map-wrap.locked')).toBeTruthy();
+    expect(root.textContent).toContain('Choisissez d’abord un point de rendez-vous');
+  });
+
+  it('Débloque le parcours et pose le rendez-vous comme départ.', () => {
+    const fixture = TestBed.createComponent(CommunityWalkModalComponent);
+    fixture.componentInstance.city = {
+      id: 1,
+      name: 'Lyon',
+      postalCode: '69001',
+      lat: 45.75,
+      lng: 4.85,
+    };
+    fixture.componentInstance.walk = null;
+    fixture.detectChanges();
+    httpMock.expectOne('/api/meeting-points?cityId=1').flush([
+      { id: 11, cityId: 1, name: 'Parc', address: 'Lyon', lat: 45.76, lng: 4.84 },
+      { id: 12, cityId: 1, name: 'Berges', address: 'Lyon', lat: 45.77, lng: 4.83 },
+    ]);
+    fixture.detectChanges();
+
+    (fixture.componentInstance as any).onMeetingPointPicked(11);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.map-wrap.locked')).toBeNull();
+    expect(root.textContent).toContain('1 point');
+    expect((fixture.componentInstance as any).routeStartPoint()).toEqual({
+      lat: 45.76,
+      lng: 4.84,
+    });
   });
 });

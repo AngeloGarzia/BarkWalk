@@ -2,6 +2,7 @@ package com.barkwalk.admin.web;
 
 import com.barkwalk.admin.dto.AdminDtos.DashboardResponse;
 import com.barkwalk.admin.dto.AdminDtos.FinanceResponse;
+import com.barkwalk.admin.dto.AdminDtos.PendingApprovalsResponse;
 import com.barkwalk.admin.dto.AdminDtos.SettingResponse;
 import com.barkwalk.admin.dto.AdminDtos.SettingUpdateRequest;
 import com.barkwalk.admin.service.AdminService;
@@ -22,6 +23,11 @@ public class AdminDashboardController {
     @GetMapping("/dashboard")
     public DashboardResponse dashboard() {
         return adminService.dashboard();
+    }
+
+    @GetMapping("/approvals")
+    public PendingApprovalsResponse approvals() {
+        return adminService.pendingApprovals();
     }
 
     @GetMapping("/settings")

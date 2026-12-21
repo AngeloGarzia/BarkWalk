@@ -104,8 +104,6 @@ export interface PhotoItem {
             </div>
             @if (uploading()) {
               <span class="hint">Envoi…</span>
-            } @else {
-              <span class="hint">JPEG / PNG · max 5 Mo</span>
             }
           </li>
         }

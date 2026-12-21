@@ -4,16 +4,6 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
 
-type DemoAccount = { email: string; role: string };
-type DemoGroup = { title: string; open: boolean; accounts: DemoAccount[] };
-
-function numbered(prefix: string, count: number, role: string): DemoAccount[] {
-  return Array.from({ length: count }, (_, i) => {
-    const n = String(i + 1).padStart(2, '0');
-    return { email: `${prefix}${n}@barkwalk.fr`, role };
-  });
-}
-
 @Component({
   selector: 'app-login',
   standalone: true,
@@ -85,25 +75,6 @@ function numbered(prefix: string, count: number, role: string): DemoAccount[] {
           <p class="auth-link">
             Pas encore inscrit&nbsp;? <a routerLink="/register">Créer un compte</a>
           </p>
-          <div class="demo-hint">
-            <p>Comptes démo (mot de passe <code>Admin123!</code>) — cliquez pour remplir :</p>
-            <div class="demo-groups">
-              @for (group of demoGroups; track group.title) {
-                <details class="demo-group" [open]="group.open">
-                  <summary>{{ group.title }} ({{ group.accounts.length }})</summary>
-                  <ul>
-                    @for (acc of group.accounts; track acc.email) {
-                      <li>
-                        <button type="button" class="demo-fill" (click)="fillDemo(acc.email)">
-                          {{ acc.email }} — {{ acc.role }}
-                        </button>
-                      </li>
-                    }
-                  </ul>
-                </details>
-              }
-            </div>
-          </div>
         } @else {
           <p class="forgot-copy">
             Indiquez votre e-mail : si un compte existe, vous recevrez un lien pour choisir un nouveau mot de passe.
@@ -280,78 +251,6 @@ function numbered(prefix: string, count: number, role: string): DemoAccount[] {
         color: var(--forest);
         font-weight: 700;
       }
-      .demo-hint {
-        margin-top: 1.25rem;
-        padding-top: 1rem;
-        border-top: 1px solid var(--line);
-        font-size: 0.82rem;
-        color: var(--muted);
-      }
-      .demo-hint p {
-        margin: 0 0 0.45rem;
-      }
-      .demo-hint code {
-        font-family: ui-monospace, Consolas, monospace;
-        color: var(--forest-deep);
-        background: var(--forest-soft);
-        padding: 0.1rem 0.35rem;
-        border-radius: 6px;
-      }
-      .demo-groups {
-        display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
-        max-height: 280px;
-        overflow: auto;
-        padding-right: 0.25rem;
-      }
-      .demo-group {
-        border: 1px solid var(--line);
-        border-radius: var(--radius-sm);
-        background: color-mix(in srgb, var(--forest-soft) 35%, transparent);
-      }
-      .demo-group summary {
-        cursor: pointer;
-        font-weight: 700;
-        color: var(--forest-deep);
-        padding: 0.45rem 0.65rem;
-        list-style: none;
-      }
-      .demo-group summary::-webkit-details-marker {
-        display: none;
-      }
-      .demo-group summary::before {
-        content: '▸ ';
-        color: var(--forest);
-      }
-      .demo-group[open] summary::before {
-        content: '▾ ';
-      }
-      .demo-hint ul {
-        list-style: none;
-        margin: 0;
-        padding: 0.15rem 0.65rem 0.55rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.15rem;
-      }
-      .demo-fill {
-        border: none;
-        background: transparent;
-        color: var(--forest);
-        font-weight: 600;
-        font-size: 0.78rem;
-        cursor: pointer;
-        padding: 0.15rem 0;
-        text-align: left;
-        width: 100%;
-        margin: 0;
-        box-shadow: none;
-        word-break: break-all;
-      }
-      .demo-fill:hover {
-        text-decoration: underline;
-      }
     `,
   ],
 })
@@ -366,45 +265,6 @@ export class LoginComponent {
   protected readonly showPassword = signal(false);
   protected readonly forgotMode = signal(false);
 
-  protected readonly demoGroups: DemoGroup[] = [
-    {
-      title: 'Rôles principaux',
-      open: true,
-      accounts: [
-        { email: 'admin@barkwalk.fr', role: 'ADMIN' },
-        { email: 'user@barkwalk.fr', role: 'USER' },
-        { email: 'member@barkwalk.fr', role: 'MEMBER' },
-        { email: 'org@barkwalk.fr', role: 'COMMUNITY_ORG' },
-        { email: 'walker@barkwalk.fr', role: 'WALKER_STAFF' },
-        { email: 'indep@barkwalk.fr', role: 'WALKER_INDEP' },
-        { email: 'alice@example.com', role: 'COMMUNITY_ORG' },
-        { email: 'paul@barkwalk.fr', role: 'MEMBER' },
-        { email: 'sofia@barkwalk.fr', role: 'MEMBER' },
-        { email: 'marc@barkwalk.fr', role: 'MEMBER' },
-      ],
-    },
-    {
-      title: 'Encadrants',
-      open: false,
-      accounts: numbered('encadrant', 10, 'COMMUNITY_ORG'),
-    },
-    {
-      title: 'Salariés',
-      open: false,
-      accounts: numbered('salarie', 3, 'WALKER_STAFF'),
-    },
-    {
-      title: 'Indépendants',
-      open: false,
-      accounts: numbered('indep', 15, 'WALKER_INDEP'),
-    },
-    {
-      title: 'Utilisateurs',
-      open: false,
-      accounts: numbered('user', 30, 'USER / MEMBER'),
-    },
-  ];
-
   protected readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],
@@ -413,12 +273,6 @@ export class LoginComponent {
   protected readonly forgotForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
   });
-
-  protected fillDemo(email: string): void {
-    this.form.setValue({ email, password: 'Admin123!' });
-    this.error.set(null);
-    this.info.set(null);
-  }
 
   protected openForgot(): void {
     this.forgotMode.set(true);

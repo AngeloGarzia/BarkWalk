@@ -3,6 +3,7 @@ import { Location } from '@angular/common';
 import { Component, HostListener, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter } from 'rxjs';
+import { AdminApprovalReminderService } from '../core/admin-approval-reminder.service';
 import { AttendanceReminderService } from '../core/attendance-reminder.service';
 import { AuthService } from '../core/auth.service';
 import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
@@ -191,17 +192,39 @@ import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
           [routerLink]="auth.loggedIn() ? '/profile' : '/login'"
           routerLinkActive="active"
           class="tab"
+          [class.needs-attention]="showApprovalWarning()"
+          [attr.aria-label]="showApprovalWarning() ? 'Profil — approbations à valider' : 'Profil'"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="9" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8" />
-            <path
-              d="M5.5 19.5c1.6-3 4-4.5 6.5-4.5s4.9 1.5 6.5 4.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-            />
-          </svg>
+          <span class="tab-icon-wrap">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="9" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path
+                d="M5.5 19.5c1.6-3 4-4.5 6.5-4.5s4.9 1.5 6.5 4.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+            @if (showApprovalWarning()) {
+              <span class="warn-logo" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M12 3.4 21.2 20H2.8L12 3.4Z"
+                    fill="currentColor"
+                  />
+                  <path
+                    d="M12 9.2v5.1"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="12" cy="16.7" r="0.9" fill="#fff" />
+                </svg>
+              </span>
+            }
+          </span>
           <span>Profil</span>
         </a>
       </nav>
@@ -449,6 +472,22 @@ import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
         box-shadow: 0 0 0 2px #fff;
       }
 
+      .warn-logo {
+        position: absolute;
+        top: -0.42rem;
+        right: -0.62rem;
+        width: 0.95rem;
+        height: 0.95rem;
+        color: var(--cta);
+        filter: drop-shadow(0 0 0 #fff);
+        animation: nav-attn-blink 1.1s ease-in-out infinite;
+      }
+
+      .warn-logo svg {
+        width: 0.95rem;
+        height: 0.95rem;
+      }
+
       .tab.needs-attention {
         color: var(--cta);
         animation: nav-attn-blink 1.1s ease-in-out infinite;
@@ -476,6 +515,10 @@ import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
           outline: 2px solid var(--cta);
           outline-offset: 1px;
         }
+
+        .warn-logo {
+          animation: none;
+        }
       }
 
       .tab.active {
@@ -495,6 +538,20 @@ import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
         background: color-mix(in srgb, var(--forest-soft) 70%, #fff);
       }
 
+      @media (max-width: 719px) {
+        .walks-menu {
+          position: fixed;
+          left: 0.75rem;
+          right: 0.75rem;
+          bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 0.45rem);
+          transform: none;
+          width: auto;
+        }
+        .walks-menu::after {
+          left: 30%;
+        }
+      }
+
       @media (min-width: 720px) {
         .bottom-nav {
           left: 50%;
@@ -510,6 +567,7 @@ import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
 export class ShellComponent {
   protected readonly auth = inject(AuthService);
   protected readonly attendance = inject(AttendanceReminderService);
+  protected readonly approvals = inject(AdminApprovalReminderService);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
 
@@ -573,5 +631,9 @@ export class ShellComponent {
 
   protected isWalksSectionActive(): boolean {
     return this.isCatalogRoute() || this.isCalendarRoute() || this.walksMenuOpen();
+  }
+
+  protected showApprovalWarning(): boolean {
+    return this.auth.loggedIn() && this.auth.isAdmin() && this.approvals.pendingCount() > 0;
   }
 }

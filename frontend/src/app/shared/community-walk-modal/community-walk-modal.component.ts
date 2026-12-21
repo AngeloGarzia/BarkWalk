@@ -144,6 +144,8 @@ const ENERGY_OPTIONS = [
           <app-route-editor
             [center]="routeEditorCenter()"
             [initialRoute]="draftRoute()"
+            [startPoint]="routeStartPoint()"
+            [locked]="!routeStartPoint()"
             (routeChange)="onDraftRoute($event)"
           />
         </div>
@@ -543,19 +545,23 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
 
   protected webPhotoQuery(): string {
     const cityName = this.city?.name?.trim();
-    const meetingPointId = this.selectedMeetingPointId();
-    const meetingPoint =
-      meetingPointId == null
-        ? undefined
-        : this.meetingPoints().find((point) => point.id === meetingPointId);
-    const place = meetingPoint?.name?.trim();
-    if (place && cityName) {
-      return `${place} ${cityName}`;
+    return cityName || 'balade chien parc';
+  }
+
+  protected routeStartPoint(): { lat: number; lng: number } | null {
+    const id = this.selectedMeetingPointId();
+    if (id == null) {
+      return null;
     }
-    if (cityName) {
-      return `parc ${cityName}`;
+    const point = this.meetingPoints().find((item) => item.id === id);
+    if (
+      !point ||
+      !Number.isFinite(point.lat) ||
+      !Number.isFinite(point.lng)
+    ) {
+      return null;
     }
-    return 'balade chien parc';
+    return { lat: point.lat, lng: point.lng };
   }
 
   protected get cityCenter(): { lat: number; lng: number } | null {
@@ -734,7 +740,7 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
       acceptedEnergy: v.acceptedEnergy,
       minSociabilityDogs: v.minSociabilityDogs,
       routeHint: v.routeHint.trim() || null,
-      routeGeojson: this.draftRoute(),
+      routeGeojson: this.routeForSave(),
     };
 
     const editing = !!this.walk;
@@ -915,6 +921,28 @@ export class CommunityWalkModalComponent implements OnInit, OnChanges {
         lng: walk.lng,
       },
     ];
+  }
+
+  private routeForSave(): RouteGeoJson | null {
+    const route = this.draftRoute();
+    const start = this.routeStartPoint();
+    if (!route?.coordinates?.length || !start) {
+      return null;
+    }
+    const startCoord: [number, number] = [start.lng, start.lat];
+    const coords = [...route.coordinates];
+    const first = coords[0];
+    if (
+      !first ||
+      Math.abs(first[0] - startCoord[0]) >= 1e-5 ||
+      Math.abs(first[1] - startCoord[1]) >= 1e-5
+    ) {
+      coords[0] = startCoord;
+    }
+    if (coords.length < 2) {
+      return null;
+    }
+    return { type: 'LineString', coordinates: coords };
   }
 
   private syncRouteEditorCenter(): void {

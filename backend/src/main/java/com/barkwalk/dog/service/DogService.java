@@ -1,11 +1,13 @@
 package com.barkwalk.dog.service;
 
 import com.barkwalk.common.AuditService;
+import com.barkwalk.common.NotificationService;
 import com.barkwalk.common.Role;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.dog.domain.Dog;
 import com.barkwalk.dog.domain.DogDocument;
 import com.barkwalk.dog.domain.DogPhoto;
+import com.barkwalk.dog.dto.DogDtos.AdminPendingDogResponse;
 import com.barkwalk.dog.dto.DogDtos.DogRequest;
 import com.barkwalk.dog.dto.DogDtos.DogResponse;
 import com.barkwalk.dog.dto.DogDtos.DocumentRequest;
@@ -14,10 +16,16 @@ import com.barkwalk.dog.dto.DogDtos.PhotoResponse;
 import com.barkwalk.dog.repository.DogDocumentRepository;
 import com.barkwalk.dog.repository.DogPhotoRepository;
 import com.barkwalk.dog.repository.DogRepository;
+import com.barkwalk.messaging.service.MessagingService;
 import com.barkwalk.storage.StorageService;
 import com.barkwalk.storage.StorageTx;
 import com.barkwalk.storage.StoredImage;
+import com.barkwalk.user.domain.Profile;
+import com.barkwalk.user.domain.User;
+import com.barkwalk.user.repository.ProfileRepository;
+import com.barkwalk.user.repository.UserRepository;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
@@ -40,6 +48,10 @@ public class DogService {
     private final StorageService storageService;
     private final AuditService auditService;
     private final DogDossierService dogDossierService;
+    private final ProfileRepository profileRepository;
+    private final UserRepository userRepository;
+    private final MessagingService messagingService;
+    private final NotificationService notificationService;
 
     public DogService(
             DogRepository dogRepository,
@@ -47,13 +59,21 @@ public class DogService {
             DogPhotoRepository photoRepository,
             StorageService storageService,
             AuditService auditService,
-            DogDossierService dogDossierService) {
+            DogDossierService dogDossierService,
+            ProfileRepository profileRepository,
+            UserRepository userRepository,
+            MessagingService messagingService,
+            NotificationService notificationService) {
         this.dogRepository = dogRepository;
         this.documentRepository = documentRepository;
         this.photoRepository = photoRepository;
         this.storageService = storageService;
         this.auditService = auditService;
         this.dogDossierService = dogDossierService;
+        this.profileRepository = profileRepository;
+        this.userRepository = userRepository;
+        this.messagingService = messagingService;
+        this.notificationService = notificationService;
     }
 
     @Transactional(readOnly = true)
@@ -89,6 +109,7 @@ public class DogService {
                     "DOG",
                     id,
                     "Modification sensible — revalidation requise");
+            notificationService.notifyDogDossierInProgress(dog.getOwnerId(), dog.getName());
         } else if (!wasValidated) {
             dog.setDossierStatus("DRAFT");
         }
@@ -102,6 +123,7 @@ public class DogService {
                 .map(DogPhoto::getStorageKey)
                 .toList();
         photoRepository.deleteByDogId(id);
+        messagingService.closeDogReviewConversations(id);
         dogRepository.delete(dog);
         for (String key : keys) {
             StorageTx.deleteAfterCommit(storageService, key);
@@ -111,26 +133,34 @@ public class DogService {
     @Transactional
     public DogResponse submit(Long id) {
         Dog dog = owned(id);
+        dogDossierService.assertDocumentsPresentForSubmit(id);
+        boolean alreadyPending = "PENDING".equals(dog.getDossierStatus());
         dog.setDossierStatus("PENDING");
         dog.setUpdatedAt(Instant.now());
+        if (!alreadyPending) {
+            notificationService.notifyDogDossierInProgress(dog.getOwnerId(), dog.getName());
+        }
         return toResponse(dog);
     }
 
     @Transactional(readOnly = true)
-    public List<DogResponse> pending() {
-        return dogRepository.findByDossierStatus("PENDING").stream().map(this::toResponse).toList();
+    public List<AdminPendingDogResponse> pending() {
+        requireAdmin();
+        return dogRepository.findByDossierStatus("PENDING").stream().map(this::toPendingResponse).toList();
     }
 
     @Transactional
     public DogResponse validate(Long id) {
         requireAdmin();
         Dog dog = dogRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        // R2 : validation admin seulement si vaccination + assurance RC validées et non expirées.
+        // R2 : l’approbation valide les pièces présentes, puis exige vaccination + assurance à jour.
+        dogDossierService.acceptRequiredDocumentsForAdmin(id);
         dogDossierService.assertReadyForAdminValidation(id);
         dog.setDossierStatus("VALIDATED");
         dog.setRefusalReason(null);
         dog.setUpdatedAt(Instant.now());
         auditService.log(SecurityUtils.currentUserId(), "DOG_VALIDATE", "DOG", id, null);
+        messagingService.closeDogReviewConversations(id);
         return toResponse(dog);
     }
 
@@ -193,13 +223,40 @@ public class DogService {
         doc.setExpiresAt(request.expiresAt());
         doc.setStatus("PENDING");
         doc = documentRepository.save(doc);
-        return new DocumentResponse(
-                doc.getId(),
-                doc.getDocType(),
-                storageService.signedGetUrl(storageKey),
-                storageService.signedPutUrl(storageKey),
-                doc.getExpiresAt(),
-                doc.getStatus());
+        return toDocument(doc, storageService.signedPutUrl(storageKey));
+    }
+
+    /** Dépose le fichier du justificatif et remplace la pièce du même type. */
+    @Transactional
+    public DocumentResponse uploadDocument(
+            Long dogId, com.barkwalk.dog.dto.DocType docType, java.time.LocalDate expiresAt, MultipartFile file) {
+        owned(dogId);
+        if (docType == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type de document requis");
+        }
+        if (expiresAt == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date d’expiration requise");
+        }
+        if (expiresAt.isBefore(java.time.LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le document est déjà expiré");
+        }
+        StoredImage stored = storageService.storeDocument("dogs/" + dogId + "/documents", file);
+        StorageTx.deleteOnRollback(storageService, stored.storageKey());
+        DogDocument doc = documentRepository.findByDogId(dogId).stream()
+                .filter(existing -> docType.name().equals(existing.getDocType()))
+                .findFirst()
+                .orElseGet(DogDocument::new);
+        String previousKey = doc.getStorageKey();
+        doc.setDogId(dogId);
+        doc.setDocType(docType.name());
+        doc.setStorageKey(stored.storageKey());
+        doc.setExpiresAt(expiresAt);
+        doc.setStatus("PENDING");
+        doc = documentRepository.save(doc);
+        if (previousKey != null && !previousKey.equals(stored.storageKey())) {
+            StorageTx.deleteAfterCommit(storageService, previousKey);
+        }
+        return toDocument(doc, null);
     }
 
     @Transactional(readOnly = true)
@@ -210,14 +267,18 @@ public class DogService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         return documentRepository.findByDogId(dogId).stream()
-                .map(d -> new DocumentResponse(
-                        d.getId(),
-                        d.getDocType(),
-                        storageService.signedGetUrl(d.getStorageKey()),
-                        null,
-                        d.getExpiresAt(),
-                        d.getStatus()))
+                .map(d -> toDocument(d, null))
                 .toList();
+    }
+
+    private DocumentResponse toDocument(DogDocument doc, String uploadUrl) {
+        return new DocumentResponse(
+                doc.getId(),
+                doc.getDocType(),
+                storageService.publicMediaUrl(doc.getStorageKey()),
+                uploadUrl,
+                doc.getExpiresAt(),
+                doc.getStatus());
     }
 
     private void reindex(Long dogId) {
@@ -337,6 +398,54 @@ public class DogService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private AdminPendingDogResponse toPendingResponse(Dog dog) {
+        DogResponse base = toResponse(dog);
+        Profile profile = profileRepository.findById(dog.getOwnerId()).orElse(null);
+        User owner = userRepository.findById(dog.getOwnerId()).orElse(null);
+        List<String> roles = owner == null
+                ? List.of()
+                : owner.getRoles().stream()
+                        .sorted(Comparator.comparing(Enum::name))
+                        .map(Enum::name)
+                        .toList();
+        List<DocumentResponse> documents = documentRepository.findByDogId(dog.getId()).stream()
+                .map(d -> new DocumentResponse(
+                        d.getId(),
+                        d.getDocType(),
+                        storageService.publicMediaUrl(d.getStorageKey()),
+                        null,
+                        d.getExpiresAt(),
+                        d.getStatus()))
+                .toList();
+        return new AdminPendingDogResponse(
+                base.id(),
+                base.name(),
+                base.breed(),
+                base.birthDate(),
+                base.sex(),
+                base.sterilized(),
+                base.weightKg(),
+                base.sizeCategory(),
+                base.identificationNumber(),
+                base.energyLevel(),
+                base.sociabilityDogs(),
+                base.sociabilityHumans(),
+                base.recallLevel(),
+                base.leashPulling(),
+                base.attentionNotes(),
+                base.dangerCategory(),
+                base.dossierStatus(),
+                base.refusalReason(),
+                base.createdAt(),
+                base.photos(),
+                base.avatarKey(),
+                dog.getOwnerId(),
+                profile == null ? "" : profile.getFirstName(),
+                profile == null ? "" : profile.getLastName(),
+                roles,
+                documents);
     }
 
     private DogResponse toResponse(Dog dog) {

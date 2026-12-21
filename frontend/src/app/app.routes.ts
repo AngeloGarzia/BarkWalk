@@ -40,6 +40,11 @@ export const routes: Routes = [
       import('./features/auth/magic-login/magic-login.component').then(m => m.MagicLoginComponent),
   },
   {
+    path: 'auth/invite',
+    loadComponent: () =>
+      import('./features/auth/invite/invite.component').then(m => m.InviteComponent),
+  },
+  {
     path: 'legal/confidentialite',
     loadComponent: () =>
       import('./features/legal/confidentialite.component').then(m => m.ConfidentialiteComponent),

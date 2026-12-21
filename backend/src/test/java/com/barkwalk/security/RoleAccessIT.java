@@ -52,6 +52,11 @@ class RoleAccessIT {
     }
 
     @Test
+    void breeds_unauthorizedWithoutAuth() throws Exception {
+        mockMvc.perform(get("/api/breeds")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @WithMockUser(roles = "USER")
     void adminDashboard_forbiddenForUser() throws Exception {
         mockMvc.perform(get("/api/admin/dashboard")).andExpect(status().isForbidden());
@@ -76,6 +81,28 @@ class RoleAccessIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"value\":\"48\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminInvitations_unauthorizedWithoutAuth() throws Exception {
+        mockMvc.perform(get("/api/admin/invitations")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminUsers_unauthorizedWithoutAuth() throws Exception {
+        mockMvc.perform(get("/api/admin/users").param("q", "contact")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void adminUsers_forbiddenForUser() throws Exception {
+        mockMvc.perform(get("/api/admin/users").param("q", "contact")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void adminInvitations_forbiddenForUser() throws Exception {
+        mockMvc.perform(get("/api/admin/invitations")).andExpect(status().isForbidden());
     }
 
     @Test

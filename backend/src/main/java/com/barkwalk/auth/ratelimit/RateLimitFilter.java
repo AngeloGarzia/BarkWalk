@@ -54,8 +54,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/auth/resend-verification")
                 || path.startsWith("/api/auth/forgot-password")
                 || path.startsWith("/api/auth/reset-password")
-                || path.startsWith("/api/auth/verify-email")) {
+                || path.startsWith("/api/auth/verify-email")
+                || path.startsWith("/api/auth/invitations")) {
             return new Limit(path, clientKey(request), 20, Duration.ofMinutes(1));
+        }
+        if (HttpMethod.POST.matches(method) && path.startsWith("/api/admin/invitations")) {
+            return new Limit("admin-invitations", actorKey(request), 30, Duration.ofHours(1));
         }
         if (HttpMethod.POST.matches(method) && path.startsWith("/api/auth/refresh")) {
             return new Limit("refresh", clientKey(request), 30, Duration.ofMinutes(1));
@@ -71,6 +75,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         if (HttpMethod.POST.matches(method) && "/api/reports".equals(path)) {
             return new Limit("reports", actorKey(request), 10, Duration.ofHours(1));
+        }
+        if (HttpMethod.GET.matches(method) && "/api/web-images/thumb".equals(path)) {
+            return new Limit("web-image-thumbs", actorKey(request), 180, Duration.ofMinutes(1));
         }
         if (HttpMethod.GET.matches(method) && path.startsWith("/api/web-images")) {
             return new Limit("web-images", actorKey(request), 20, Duration.ofMinutes(1));

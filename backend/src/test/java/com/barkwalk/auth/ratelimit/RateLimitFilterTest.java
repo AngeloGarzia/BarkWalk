@@ -100,6 +100,20 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void webImageThumbs_areNotCountedAgainstSearchLimit() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter();
+        SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);
+        for (int i = 0; i < 20; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(getRequest("/api/web-images"), response, okChain());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse thumb = new MockHttpServletResponse();
+        filter.doFilter(getRequest("/api/web-images/thumb"), thumb, okChain());
+        assertThat(thumb.getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void webImageImport_limitIsTenPerHourPerUser() throws Exception {
         RateLimitFilter filter = new RateLimitFilter();
         SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);

@@ -56,6 +56,10 @@ describe('WebImageSearchModalComponent', () => {
     ]);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Parc.jpg');
+    const img = fixture.nativeElement.querySelector('img') as HTMLImageElement | null;
+    expect(img?.getAttribute('src')).toBe(
+      '/api/web-images/thumb?url=' + encodeURIComponent('https://thumb.wikimedia.org/parc.jpg'),
+    );
     http.verify();
   });
 });

@@ -19,7 +19,8 @@ public class RecipientEmailRateLimiter {
     public enum Kind {
         FORGOT_PASSWORD,
         RESEND_VERIFICATION,
-        EXISTING_ACCOUNT
+        EXISTING_ACCOUNT,
+        INVITATION
     }
 
     private static final Logger log = LoggerFactory.getLogger(RecipientEmailRateLimiter.class);

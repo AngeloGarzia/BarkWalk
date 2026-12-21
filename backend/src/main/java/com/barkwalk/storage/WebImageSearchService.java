@@ -1,6 +1,7 @@
 package com.barkwalk.storage;
 
 import com.barkwalk.storage.WebImageDtos.WebImageHit;
+import com.barkwalk.storage.WebImageDtos.WebImageThumb;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,10 @@ public class WebImageSearchService {
 
     public List<WebImageHit> search(String rawQuery) {
         return wikimediaImageClient.search(sanitizeQuery(rawQuery), DEFAULT_LIMIT);
+    }
+
+    public WebImageThumb thumb(String url) {
+        return wikimediaImageClient.downloadThumb(url);
     }
 
     static String sanitizeQuery(String rawQuery) {

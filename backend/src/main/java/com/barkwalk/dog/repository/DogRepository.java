@@ -15,6 +15,8 @@ public interface DogRepository extends JpaRepository<Dog, Long> {
 
     List<Dog> findByDossierStatus(String status);
 
+    long countByDossierStatus(String status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Dog d where d.id = :id")
     Optional<Dog> findByIdForUpdate(@Param("id") Long id);

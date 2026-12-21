@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.barkwalk.admin.dto.AdminDtos.DashboardResponse;
 import com.barkwalk.admin.dto.AdminDtos.FinanceResponse;
+import com.barkwalk.admin.dto.AdminDtos.PendingApprovalsResponse;
 import com.barkwalk.admin.dto.AdminDtos.SettingResponse;
 import com.barkwalk.admin.dto.AdminDtos.SettingUpdateRequest;
 import com.barkwalk.admin.service.AdminService;
@@ -31,6 +32,14 @@ class AdminDashboardControllerTest {
         DashboardResponse response = new DashboardResponse(10, 5, 20, 3, 1000, 150);
         when(adminService.dashboard()).thenReturn(response);
         assertThat(adminDashboardController.dashboard()).isSameAs(response);
+    }
+
+    // Compte les approbations encore en attente.
+    @Test
+    void approvals_delegatesToService() {
+        PendingApprovalsResponse response = new PendingApprovalsResponse(2, 1, 3);
+        when(adminService.pendingApprovals()).thenReturn(response);
+        assertThat(adminDashboardController.approvals()).isSameAs(response);
     }
 
     // Lit les paramètres métier configurables.

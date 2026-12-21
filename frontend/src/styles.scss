@@ -269,15 +269,32 @@ h3 {
   font-size: 0.92rem;
 }
 
+.bw-search:focus-within {
+  border-color: var(--forest);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--forest) 16%, transparent);
+}
+
 .bw-search input {
   flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
   border: none;
   outline: none;
   background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
   font-size: 0.92rem;
   min-width: 0;
+  padding: 0;
 }
 
 .bw-search input::placeholder {
   color: #8f988c;
+}
+
+.bw-search input::-webkit-search-decoration,
+.bw-search input::-webkit-search-cancel-button,
+.bw-search input::-webkit-search-results-button,
+.bw-search input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
 }

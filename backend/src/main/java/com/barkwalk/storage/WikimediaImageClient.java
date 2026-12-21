@@ -35,8 +35,10 @@ public class WikimediaImageClient {
             "thumb.wikimedia.org");
     private static final Set<String> ALLOWED_MIME = Set.of("image/jpeg", "image/png");
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+    private static final long MAX_THUMB_BYTES = 2L * 1024 * 1024;
     private static final int IMPORT_THUMB_WIDTH = 1600;
     private static final int SEARCH_THUMB_WIDTH = 480;
+    private static final int SEARCH_THUMB_MAX_SIDE = 800;
     private static final int MAX_REDIRECTS = 3;
 
     private final RestClient restClient;
@@ -86,6 +88,26 @@ public class WikimediaImageClient {
         return hitsFrom(searchByTitleList(query, capped));
     }
 
+    // Télécharge une vignette allowlistée pour l'affichage dans la modale.
+    public WebImageDtos.WebImageThumb downloadThumb(String rawUrl) {
+        if (rawUrl != null && rawUrl.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL image invalide");
+        }
+        byte[] bytes = downloadBytes(rawUrl);
+        if (bytes.length > MAX_THUMB_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde");
+        }
+        if (looksLikeWebp(bytes)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
+        }
+        String mime = detectImageMime(bytes);
+        if (mime == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
+        }
+        requireCompatibleSide(bytes, SEARCH_THUMB_MAX_SIDE);
+        return new WebImageDtos.WebImageThumb(bytes, mime);
+    }
+
     public DownloadedWebImage downloadForImport(String pageTitle) {
         String title = requireFileTitle(pageTitle);
         WikiApiResponse body = getJson(imageInfoUri(title, IMPORT_THUMB_WIDTH));
@@ -103,6 +125,7 @@ public class WikimediaImageClient {
         if (looksLikeWebp(bytes)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
         }
+        requireCompatibleSide(bytes, ImageSanitizer.MAX_DECODE_SIDE);
         return new DownloadedWebImage(
                 bytes,
                 captionOf(page.title(), info),
@@ -341,7 +364,7 @@ public class WikimediaImageClient {
         if (info == null || !isAllowedMime(info.mime()) || !isFreeLicense(licenseShortName(info))) {
             return null;
         }
-        String thumb = jpegThumbUrl(info);
+        String thumb = compatibleSearchThumbUrl(info);
         if (thumb == null || thumb.isBlank()) {
             return null;
         }
@@ -368,36 +391,111 @@ public class WikimediaImageClient {
     }
 
     private static String pickDownloadUrl(WikiImageInfo info) {
-        long size = info.size() == null ? Long.MAX_VALUE : info.size();
-        if (size > 0 && size <= MAX_IMAGE_BYTES && info.url() != null && !info.url().isBlank()) {
-            return info.url();
-        }
-        String thumb = jpegThumbUrl(info);
+        String thumb = compatibleImportThumbUrl(info);
         if (thumb != null && !thumb.isBlank()) {
             return thumb;
         }
-        if (info.url() != null && !info.url().isBlank() && isAllowedMime(info.mime())) {
+        if (isCompatibleOriginal(info)) {
             return info.url();
         }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image de taille incompatible");
     }
 
     static String jpegThumbUrl(WikiImageInfo info) {
-        String thumb = info.thumburl();
-        if (thumb != null && thumb.toLowerCase(Locale.ROOT).contains(".webp")) {
-            if (info.url() != null && isAllowedMime(info.mime())) {
-                return info.url();
-            }
-            String rewritten = thumb.replaceAll("(?i)\\.webp(\\?.*)?$", ".jpg$1");
-            if (!rewritten.equals(thumb)) {
-                return rewritten;
-            }
+        return compatibleImportThumbUrl(info);
+    }
+
+    static String compatibleSearchThumbUrl(WikiImageInfo info) {
+        String thumb = jpegOrPngThumbUrl(info);
+        if (thumb == null) {
+            return isCompatibleOriginal(info, SEARCH_THUMB_MAX_SIDE) ? info.url() : null;
+        }
+        if (info.thumbwidth() != null && info.thumbwidth() > SEARCH_THUMB_MAX_SIDE) {
             return null;
         }
-        if (thumb != null && !thumb.isBlank()) {
-            return thumb;
+        if (info.thumbheight() != null && info.thumbheight() > SEARCH_THUMB_MAX_SIDE) {
+            return null;
         }
-        return info.url();
+        if (!looksLikeThumbUrl(thumb) && !isCompatibleOriginal(info, SEARCH_THUMB_MAX_SIDE)) {
+            return null;
+        }
+        return thumb;
+    }
+
+    private static String compatibleImportThumbUrl(WikiImageInfo info) {
+        String thumb = jpegOrPngThumbUrl(info);
+        if (thumb == null) {
+            return null;
+        }
+        if (info.thumbwidth() != null && info.thumbwidth() > IMPORT_THUMB_WIDTH + 200) {
+            return null;
+        }
+        if (info.thumbheight() != null && info.thumbheight() > IMPORT_THUMB_WIDTH + 200) {
+            return null;
+        }
+        return thumb;
+    }
+
+    private static String jpegOrPngThumbUrl(WikiImageInfo info) {
+        String thumb = info.thumburl();
+        if (thumb == null || thumb.isBlank()) {
+            return null;
+        }
+        String lower = thumb.toLowerCase(Locale.ROOT);
+        if (lower.contains(".webp")) {
+            String rewritten = thumb.replaceAll("(?i)\\.webp(\\?.*)?$", ".jpg$1");
+            return rewritten.equals(thumb) ? null : rewritten;
+        }
+        return thumb;
+    }
+
+    private static boolean looksLikeThumbUrl(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.contains("/thumb/") || lower.contains("thumb.wikimedia.org");
+    }
+
+    private static boolean isCompatibleOriginal(WikiImageInfo info) {
+        return isCompatibleOriginal(info, ImageSanitizer.MAX_SIDE);
+    }
+
+    private static boolean isCompatibleOriginal(WikiImageInfo info, int maxSide) {
+        if (info.url() == null || info.url().isBlank() || !isAllowedMime(info.mime())) {
+            return false;
+        }
+        long size = info.size() == null ? Long.MAX_VALUE : info.size();
+        if (size <= 0 || size > MAX_IMAGE_BYTES) {
+            return false;
+        }
+        Integer width = info.width();
+        Integer height = info.height();
+        return width != null && height != null && width > 0 && height > 0 && width <= maxSide && height <= maxSide;
+    }
+
+    private static void requireCompatibleSide(byte[] bytes, int maxSide) {
+        try (var input = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            if (input == null) {
+                return;
+            }
+            var readers = javax.imageio.ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return;
+            }
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width > maxSide || height > maxSide) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image de taille incompatible");
+                }
+            } finally {
+                reader.dispose();
+            }
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ignored) {
+            // Dimensions illisibles : le stockage pourra encore refuser le fichier.
+        }
     }
 
     private static boolean isAllowedMime(String mime) {
@@ -486,6 +584,27 @@ public class WikimediaImageClient {
                 .trim();
     }
 
+    static String detectImageMime(byte[] bytes) {
+        if (bytes == null || bytes.length < 3) {
+            return null;
+        }
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89
+                && bytes[1] == 'P'
+                && bytes[2] == 'N'
+                && bytes[3] == 'G'
+                && bytes[4] == 0x0D
+                && bytes[5] == 0x0A
+                && bytes[6] == 0x1A
+                && bytes[7] == 0x0A) {
+            return "image/png";
+        }
+        return null;
+    }
+
     private static boolean looksLikeWebp(byte[] bytes) {
         return bytes != null
                 && bytes.length >= 12
@@ -536,6 +655,10 @@ public class WikimediaImageClient {
             String thumburl,
             String mime,
             Long size,
+            Integer width,
+            Integer height,
+            Integer thumbwidth,
+            Integer thumbheight,
             String descriptionurl,
             Map<String, WikiMeta> extmetadata) {}
 

@@ -74,8 +74,82 @@ public class DogDossierService {
     public void assertReadyForAdminValidation(Long dogId) {
         if (!hasValidRequiredDocuments(dogId)) {
             throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Vaccination and insurance must be validated and not expired");
+                    HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId));
         }
+    }
+
+    /**
+     * L’admin valide le dossier : les pièces présentes et non expirées passent en VALIDATED.
+     */
+    @Transactional
+    public void acceptRequiredDocumentsForAdmin(Long dogId) {
+        LocalDate today = LocalDate.now();
+        List<DogDocument> docs = documentRepository.findByDogId(dogId);
+        for (String type : List.of(DOC_VACCINATION, DOC_INSURANCE)) {
+            DogDocument candidate = latestUsable(docs, type, today);
+            if (candidate == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId));
+            }
+            if (!"VALIDATED".equals(candidate.getStatus())) {
+                candidate.setStatus("VALIDATED");
+                documentRepository.save(candidate);
+            }
+        }
+    }
+
+    /** Soumission : les deux justificatifs doivent être déposés et non expirés. */
+    @Transactional(readOnly = true)
+    public void assertDocumentsPresentForSubmit(Long dogId) {
+        LocalDate today = LocalDate.now();
+        List<DogDocument> docs = documentRepository.findByDogId(dogId);
+        if (latestUsable(docs, DOC_VACCINATION, today) == null || latestUsable(docs, DOC_INSURANCE, today) == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId, "la soumission"));
+        }
+    }
+
+    String missingRequiredDocumentsMessage(Long dogId) {
+        return missingRequiredDocumentsMessage(dogId, "l’approbation");
+    }
+
+    String missingRequiredDocumentsMessage(Long dogId, String nextStep) {
+        LocalDate today = LocalDate.now();
+        List<DogDocument> docs = documentRepository.findByDogId(dogId);
+        boolean vaccineOk = latestUsable(docs, DOC_VACCINATION, today) != null;
+        boolean insuranceOk = latestUsable(docs, DOC_INSURANCE, today) != null;
+        if (!vaccineOk && !insuranceOk) {
+            return "Ajoutez le justificatif de vaccination et l’attestation d’assurance RC, non expirés, avant "
+                    + nextStep
+                    + ".";
+        }
+        if (!vaccineOk) {
+            return "Ajoutez le justificatif de vaccination, non expiré, avant " + nextStep + ".";
+        }
+        return "Ajoutez l’attestation d’assurance RC, non expirée, avant " + nextStep + ".";
+    }
+
+    private static DogDocument latestUsable(List<DogDocument> docs, String type, LocalDate today) {
+        DogDocument best = null;
+        for (DogDocument doc : docs) {
+            if (!type.equals(doc.getDocType()) || !isPresentAndCurrent(doc, today)) {
+                continue;
+            }
+            if (best == null || (doc.getId() != null && best.getId() != null && doc.getId() > best.getId())) {
+                best = doc;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isPresentAndCurrent(DogDocument doc, LocalDate today) {
+        if (doc.getStorageKey() == null || doc.getStorageKey().isBlank()) {
+            return false;
+        }
+        String status = doc.getStatus();
+        if (!"PENDING".equals(status) && !"VALIDATED".equals(status)) {
+            return false;
+        }
+        return doc.getExpiresAt() == null || !doc.getExpiresAt().isBefore(today);
     }
 
     /**

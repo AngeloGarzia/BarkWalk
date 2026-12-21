@@ -96,7 +96,7 @@ describe('PhotoUploaderComponent', () => {
     fixture.detectChanges();
     const fileInput = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput.accept).toBe('image/jpeg,image/png');
-    expect(fixture.nativeElement.textContent).toContain('JPEG / PNG · max 5 Mo');
+    expect(fixture.nativeElement.textContent).not.toContain('JPEG / PNG · max 5 Mo');
 
     const file = new File([new Uint8Array([1, 2, 3])], 'photo.webp', { type: 'image/webp' });
     Object.defineProperty(fileInput, 'files', { value: [file] });

@@ -24,4 +24,6 @@ public final class WebImageDtos {
             String author,
             String licenseShortName,
             String licenseUrl) {}
+
+    public record WebImageThumb(byte[] bytes, String contentType) {}
 }

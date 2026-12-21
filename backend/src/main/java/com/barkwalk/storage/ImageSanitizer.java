@@ -1,6 +1,7 @@
 package com.barkwalk.storage;
 
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -18,9 +19,11 @@ import javax.imageio.stream.ImageOutputStream;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-// Décode, applique l'orientation EXIF, puis ré-encode pour supprimer les métadonnées.
+// Décode, applique l'orientation EXIF, réduit à une taille compatible, puis ré-encode.
 final class ImageSanitizer {
-    static final int MAX_SIDE = 4096;
+    static final int MAX_SIDE = 1600;
+    static final int MAX_DECODE_SIDE = 12000;
+    static final int CATALOG_THUMB_SIDE = 640;
     private static final float JPEG_QUALITY = 0.85f;
 
     private ImageSanitizer() {}
@@ -39,22 +42,23 @@ final class ImageSanitizer {
                 reader.setInput(input, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
-                if (width > MAX_SIDE || height > MAX_SIDE) {
-                    throw bad("Image trop grande (max 4096 px)");
-                }
-                long pixels = (long) width * (long) height;
-                if (pixels > (long) MAX_SIDE * MAX_SIDE) {
-                    throw bad("Image trop grande (max 4096 px)");
+                if (width <= 0 || height <= 0 || width > MAX_DECODE_SIDE || height > MAX_DECODE_SIDE) {
+                    throw bad("Image trop grande");
                 }
                 ImageReadParam param = reader.getDefaultReadParam();
+                int subsample = subsampleFor(width, height, MAX_SIDE);
+                if (subsample > 1) {
+                    param.setSourceSubsampling(subsample, subsample, 0, 0);
+                }
                 BufferedImage decoded = reader.read(0, param);
                 if (decoded == null) {
                     throw bad("Fichier image illisible");
                 }
                 int orientation = "image/jpeg".equals(detectedType) ? readExifOrientation(bytes) : 1;
                 BufferedImage oriented = applyOrientation(decoded, orientation);
+                BufferedImage compatible = fitWithin(oriented, MAX_SIDE);
                 boolean png = "image/png".equals(detectedType);
-                byte[] encoded = png ? writePng(oriented) : writeJpeg(oriented);
+                byte[] encoded = png ? writePng(compatible) : writeJpeg(compatible);
                 return png
                         ? new SanitizedImage(encoded, "image/png", "png")
                         : new SanitizedImage(encoded, "image/jpeg", "jpg");
@@ -234,6 +238,78 @@ final class ImageSanitizer {
         BufferedImage dst = new BufferedImage(outW, outH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = dst.createGraphics();
         g.drawImage(src, tx, null);
+        g.dispose();
+        return dst;
+    }
+
+    static SanitizedImage thumbnail(byte[] bytes, String detectedType, int maxSide) {
+        SanitizedImage sanitized = sanitize(bytes, detectedType);
+        if (maxSide <= 0 || maxSide >= MAX_SIDE) {
+            return sanitized;
+        }
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(sanitized.bytes()))) {
+            if (input == null) {
+                return sanitized;
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return sanitized;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                BufferedImage decoded = reader.read(0);
+                if (decoded == null) {
+                    return sanitized;
+                }
+                BufferedImage fitted = fitWithin(decoded, maxSide);
+                if (fitted.getWidth() == decoded.getWidth() && fitted.getHeight() == decoded.getHeight()) {
+                    return sanitized;
+                }
+                boolean png = "image/png".equals(sanitized.contentType());
+                byte[] encoded = png ? writePng(fitted) : writeJpeg(fitted);
+                return png
+                        ? new SanitizedImage(encoded, "image/png", "png")
+                        : new SanitizedImage(encoded, "image/jpeg", "jpg");
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return sanitized;
+        }
+    }
+
+    static int clampThumbSide(Integer requested) {
+        if (requested == null) {
+            return MAX_SIDE;
+        }
+        return Math.max(64, Math.min(requested, MAX_SIDE));
+    }
+
+    private static int subsampleFor(int width, int height, int maxSide) {
+        int subsample = 1;
+        int longest = Math.max(width, height);
+        while (longest / (subsample * 2) >= maxSide) {
+            subsample *= 2;
+        }
+        return subsample;
+    }
+
+    static BufferedImage fitWithin(BufferedImage src, int maxSide) {
+        int width = src.getWidth();
+        int height = src.getHeight();
+        int longest = Math.max(width, height);
+        if (longest <= maxSide) {
+            return src;
+        }
+        double scale = (double) maxSide / (double) longest;
+        int nextW = Math.max(1, (int) Math.round(width * scale));
+        int nextH = Math.max(1, (int) Math.round(height * scale));
+        BufferedImage dst = new BufferedImage(nextW, nextH, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = dst.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.drawImage(src, 0, 0, nextW, nextH, null);
         g.dispose();
         return dst;
     }

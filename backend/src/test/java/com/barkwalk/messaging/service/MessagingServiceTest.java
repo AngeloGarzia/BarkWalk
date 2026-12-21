@@ -1,5 +1,6 @@
 package com.barkwalk.messaging.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -67,6 +68,8 @@ class MessagingServiceTest {
     private com.barkwalk.auth.EmailVerificationService emailVerificationService;
     @Mock
     private com.barkwalk.moderation.repository.ReportRepository reportRepository;
+    @Mock
+    private com.barkwalk.dog.repository.DogRepository dogRepository;
 
     @InjectMocks
     private MessagingService messagingService;
@@ -194,6 +197,54 @@ class MessagingServiceTest {
         assertThatThrownBy(() -> messagingService.post(9L, new MessageRequest("hi")))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThatStatus(ex, HttpStatus.TOO_MANY_REQUESTS));
+    }
+
+    // Ouvre un fil dossier chien entre l'admin et le maître.
+    @Test
+    void openDogReviewConversation_createsThread() {
+        SecurityTestSupport.authenticate(9L, "admin@example.com", Role.ADMIN);
+        com.barkwalk.dog.domain.Dog dog = new com.barkwalk.dog.domain.Dog();
+        dog.setOwnerId(3L);
+        dog.setDossierStatus("PENDING");
+        dog.setName("Donald");
+        when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
+        when(userRepository.existsById(3L)).thenReturn(true);
+        when(conversationRepository.findFirstByDogIdAndConversationTypeAndArchivedAtIsNullOrderByIdAsc(5L, "DOG_REVIEW"))
+                .thenReturn(Optional.empty());
+        when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> {
+            Conversation c = inv.getArgument(0);
+            try {
+                var field = Conversation.class.getDeclaredField("id");
+                field.setAccessible(true);
+                field.set(c, 77L);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            }
+            return c;
+        });
+        when(memberRepository.findByConversationId(77L)).thenReturn(List.of());
+        when(messageRepository.findFirstByConversationIdOrderByCreatedAtDesc(77L)).thenReturn(Optional.empty());
+        when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
+
+        var response = messagingService.openDogReviewConversation(5L);
+
+        assertThat(response.conversationType()).isEqualTo("DOG_REVIEW");
+        assertThat(response.title()).isEqualTo("Dossier de Donald");
+        verify(memberRepository, org.mockito.Mockito.times(2)).save(any(ConversationMember.class));
+    }
+
+    // Clôture les fils de validation encore ouverts.
+    @Test
+    void closeDogReviewConversations_archivesOpenThreads() {
+        Conversation conversation = new Conversation();
+        conversation.setConversationType("DOG_REVIEW");
+        when(conversationRepository.findByDogIdAndConversationTypeAndArchivedAtIsNull(5L, "DOG_REVIEW"))
+                .thenReturn(List.of(conversation));
+
+        messagingService.closeDogReviewConversations(5L);
+
+        org.assertj.core.api.Assertions.assertThat(conversation.getArchivedAt()).isNotNull();
+        verify(conversationRepository).save(conversation);
     }
 
     private static void assertThatStatus(Throwable ex, HttpStatus status) {

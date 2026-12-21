@@ -23,6 +23,8 @@ import com.barkwalk.messaging.repository.MessageRepository;
 import com.barkwalk.messaging.repository.UserBlockRepository;
 import com.barkwalk.moderation.domain.Report;
 import com.barkwalk.moderation.repository.ReportRepository;
+import com.barkwalk.dog.domain.Dog;
+import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.user.domain.User;
 import com.barkwalk.user.repository.UserRepository;
 import com.barkwalk.walk.domain.Walk;
@@ -55,6 +57,7 @@ public class MessagingService {
     private final BusinessSettingsService businessSettingsService;
     private final ReportRepository reportRepository;
     private final EmailVerificationService emailVerificationService;
+    private final DogRepository dogRepository;
 
     public MessagingService(
             ConversationRepository conversationRepository,
@@ -68,7 +71,8 @@ public class MessagingService {
             WalkerProfileRepository walkerProfileRepository,
             BusinessSettingsService businessSettingsService,
             ReportRepository reportRepository,
-            EmailVerificationService emailVerificationService) {
+            EmailVerificationService emailVerificationService,
+            DogRepository dogRepository) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
@@ -81,6 +85,7 @@ public class MessagingService {
         this.businessSettingsService = businessSettingsService;
         this.reportRepository = reportRepository;
         this.emailVerificationService = emailVerificationService;
+        this.dogRepository = dogRepository;
     }
 
     @Transactional(readOnly = true)
@@ -162,6 +167,58 @@ public class MessagingService {
         }
         assertCanDirectMessage(me, List.of(me, request.userId()));
         return openDirectInternal(me, request.userId());
+    }
+
+    /**
+     * Ouvre (ou réutilise) le fil admin ↔ maître pour un dossier chien en attente.
+     */
+    @Transactional
+    public ConversationResponse openDogReviewConversation(Long dogId) {
+        assertAdmin();
+        Long adminId = SecurityUtils.currentUserId();
+        emailVerificationService.requireVerified(adminId);
+        Dog dog = dogRepository.findById(dogId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chien introuvable"));
+        if (!"PENDING".equals(dog.getDossierStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le dossier n’est pas en attente de validation");
+        }
+        Long ownerId = dog.getOwnerId();
+        if (ownerId == null || ownerId.equals(adminId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Impossible d’écrire au maître de ce chien");
+        }
+        if (!userRepository.existsById(ownerId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Maître introuvable");
+        }
+        Conversation existing = conversationRepository
+                .findFirstByDogIdAndConversationTypeAndArchivedAtIsNullOrderByIdAsc(dogId, "DOG_REVIEW")
+                .orElse(null);
+        if (existing != null) {
+            addMemberIfAbsent(existing.getId(), adminId);
+            addMemberIfAbsent(existing.getId(), ownerId);
+            return toConversation(existing, adminId);
+        }
+        Conversation conversation = new Conversation();
+        conversation.setConversationType("DOG_REVIEW");
+        conversation.setDogId(dogId);
+        conversation = conversationRepository.save(conversation);
+        addMemberIfAbsent(conversation.getId(), adminId);
+        addMemberIfAbsent(conversation.getId(), ownerId);
+        auditService.log(adminId, "DOG_REVIEW_OPEN", "DOG", dogId, null);
+        return toConversation(conversation, adminId);
+    }
+
+    /** Clôture les fils de validation encore ouverts pour ce chien. */
+    @Transactional
+    public void closeDogReviewConversations(Long dogId) {
+        if (dogId == null) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (Conversation conversation :
+                conversationRepository.findByDogIdAndConversationTypeAndArchivedAtIsNull(dogId, "DOG_REVIEW")) {
+            conversation.setArchivedAt(now);
+            conversationRepository.save(conversation);
+        }
     }
 
     /**
@@ -520,7 +577,7 @@ public class MessagingService {
             return "WALK";
         }
         return switch (normalized) {
-            case "WALK", "SUPPORT", "DIRECT", "MODERATION" -> normalized;
+            case "WALK", "SUPPORT", "DIRECT", "MODERATION", "DOG_REVIEW" -> normalized;
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown conversation type");
         };
     }
@@ -554,6 +611,11 @@ public class MessagingService {
             }
             case "SUPPORT" -> "Support";
             case "MODERATION" -> "Modération";
+            case "DOG_REVIEW" -> c.getDogId() == null
+                    ? "Dossier chien"
+                    : dogRepository.findById(c.getDogId())
+                            .map(dog -> "Dossier de " + dog.getName())
+                            .orElse("Dossier chien");
             default -> "Conversation";
         };
 

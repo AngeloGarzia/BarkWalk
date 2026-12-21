@@ -60,6 +60,7 @@ barkwalk:
     webhook-secret: ${STRIPE_WEBHOOK_SECRET}
   mail:
     from: ${MAIL_FROM}
+    reply-to: ${MAIL_REPLY_TO:}
     brevo-api-key: ${BREVO_API_KEY:}
     enabled: ${MAIL_ENABLED:true}
   demo:

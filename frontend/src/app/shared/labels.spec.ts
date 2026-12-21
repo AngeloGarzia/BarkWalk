@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingStatusLabel, walkStatusLabel, walkTypeLabel } from './labels';
+import { bookingStatusLabel, homeRoleBadge, primaryRole, walkStatusLabel, walkTypeLabel } from './labels';
 
 describe('labels', () => {
   // Traduit le type de balade pour l’UI.
@@ -21,5 +21,14 @@ describe('labels', () => {
     expect(bookingStatusLabel('PENDING_PAYMENT')).toBe('Paiement en attente');
     expect(bookingStatusLabel('CONFIRMED')).toBe('Confirmée');
     expect(bookingStatusLabel('NO_SHOW')).toBe('Absent');
+  });
+
+  it('choisit le rôle principal et la pastille d’accueil', () => {
+    expect(primaryRole(['USER', 'MEMBER'])).toBe('MEMBER');
+    expect(homeRoleBadge(['USER', 'MEMBER']).label).toBe('Adhérent · Club');
+    expect(homeRoleBadge(['USER', 'MEMBER', 'COMMUNITY_ORG']).label).toBe('Organisateur');
+    expect(homeRoleBadge(['USER', 'ADMIN']).label).toBe('Admin');
+    expect(homeRoleBadge(['ROLE_WALKER_INDEP', 'USER']).label).toBe('Encadrant indépendant');
+    expect(homeRoleBadge(['USER']).label).toBe('Inscrit');
   });
 });

@@ -120,6 +120,34 @@ export function roleLabel(role: string | null | undefined): string {
   }
 }
 
+const ROLE_PRIORITY = [
+  'ADMIN',
+  'WALKER_INDEP',
+  'WALKER_STAFF',
+  'COMMUNITY_ORG',
+  'MEMBER',
+  'USER',
+] as const;
+
+export type AppRole = (typeof ROLE_PRIORITY)[number];
+
+/** Rôle le plus élevé du compte connecté. */
+export function primaryRole(roles: string[] | null | undefined): AppRole {
+  const set = new Set(
+    (roles ?? []).map((role) => role.replace(/^ROLE_/i, '').toUpperCase()),
+  );
+  return ROLE_PRIORITY.find((role) => set.has(role)) ?? 'USER';
+}
+
+/** Pastille d’accueil : libellé selon le rôle principal. */
+export function homeRoleBadge(roles: string[] | null | undefined): { role: AppRole; label: string } {
+  const role = primaryRole(roles);
+  if (role === 'MEMBER') {
+    return { role, label: 'Adhérent · Club' };
+  }
+  return { role, label: roleLabel(role) };
+}
+
 export function sizeLabel(size: string | null | undefined): string {
   switch ((size || '').toUpperCase()) {
     case 'TINY':
@@ -181,7 +209,91 @@ export function conversationTypeLabel(type: string | null | undefined): string {
       return 'Support';
     case 'MODERATION':
       return 'Modération';
+    case 'DOG_REVIEW':
+      return 'Dossier chien';
     default:
       return type?.trim() || 'Conversation';
+  }
+}
+
+export function sexLabel(sex: string | null | undefined): string {
+  switch ((sex || '').toUpperCase()) {
+    case 'MALE':
+      return 'Mâle';
+    case 'FEMALE':
+      return 'Femelle';
+    default:
+      return sex?.trim() || '—';
+  }
+}
+
+export function sterilizedLabel(sterilized: boolean | null | undefined): string {
+  return sterilized ? 'Oui' : 'Non';
+}
+
+export function dangerCategoryLabel(category: string | null | undefined): string {
+  switch ((category || '').trim()) {
+    case '1':
+      return 'Catégorie 1';
+    case '2':
+      return 'Catégorie 2';
+    default:
+      return 'Aucune';
+  }
+}
+
+export function traitLevelLabel(level: string | null | undefined): string {
+  switch ((level || '').toUpperCase()) {
+    case 'EXCELLENT':
+      return 'Excellent';
+    case 'GOOD':
+      return 'Bon';
+    case 'AVERAGE':
+      return 'Moyen';
+    case 'FRAGILE':
+      return 'Fragile';
+    case 'UNKNOWN':
+      return 'Inconnu';
+    case 'LOW':
+      return 'Faible';
+    case 'MEDIUM':
+      return 'Moyen';
+    case 'HIGH':
+      return 'Élevé';
+    case 'NONE':
+      return 'Aucun';
+    default:
+      return level?.trim() || '—';
+  }
+}
+
+export function docTypeLabel(docType: string | null | undefined): string {
+  switch ((docType || '').toUpperCase()) {
+    case 'VACCINATION':
+    case 'VACCINE':
+      return 'Vaccination';
+    case 'INSURANCE':
+      return 'Assurance responsabilité civile';
+    case 'IDENTIFICATION':
+      return 'Identification';
+    case 'OTHER':
+      return 'Autre';
+    default:
+      return docType?.trim() || 'Document';
+  }
+}
+
+export function documentStatusLabel(status: string | null | undefined): string {
+  switch ((status || '').toUpperCase()) {
+    case 'PENDING':
+      return 'En attente';
+    case 'VALIDATED':
+      return 'Validé';
+    case 'REFUSED':
+      return 'Refusé';
+    case 'EXPIRED':
+      return 'Expiré';
+    default:
+      return status?.trim() || '—';
   }
 }

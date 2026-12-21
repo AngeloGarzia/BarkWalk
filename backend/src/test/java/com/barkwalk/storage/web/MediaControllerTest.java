@@ -52,6 +52,30 @@ class MediaControllerTest {
                 .andExpect(header().string("Cache-Control", "private, max-age=600"));
     }
 
+    @Test
+    void widthParam_returnsCompatibleThumb() throws Exception {
+        BufferedImage image = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", out);
+        StoredImage stored = storageService.storeImage(
+                "walks/2/promo", new MockMultipartFile("f", "a.jpg", "image/jpeg", out.toByteArray()));
+        String url = storageService.publicMediaUrl(stored.storageKey());
+        String path = url.substring(0, url.indexOf('?'));
+        String query = url.substring(url.indexOf('?') + 1);
+        String exp = query.split("&")[0].substring("exp=".length());
+        String sig = query.split("&")[1].substring("sig=".length());
+
+        byte[] body = mockMvc.perform(get(path).param("exp", exp).param("sig", sig).param("w", "320"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_JPEG))
+                .andReturn()
+                .getResponse()
+                .getContentAsByteArray();
+        BufferedImage served = ImageIO.read(new java.io.ByteArrayInputStream(body));
+        org.junit.jupiter.api.Assertions.assertNotNull(served);
+        org.junit.jupiter.api.Assertions.assertEquals(320, Math.max(served.getWidth(), served.getHeight()));
+    }
+
     // Retourne 403 avec signature invalide.
     @Test
     void invalidSignature_returns403() throws Exception {

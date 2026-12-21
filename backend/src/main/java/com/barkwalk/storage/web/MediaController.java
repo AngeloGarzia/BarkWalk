@@ -1,7 +1,6 @@
 package com.barkwalk.storage.web;
 
 import com.barkwalk.storage.StorageService;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,48 +21,44 @@ public class MediaController {
     }
 
     @GetMapping("/{folder}/{filename:.+}")
-    public ResponseEntity<Resource> oneLevel(
+    public ResponseEntity<byte[]> oneLevel(
             @PathVariable String folder,
             @PathVariable String filename,
             @RequestParam(required = false) Long exp,
-            @RequestParam(required = false) String sig) {
-        return serve(folder + "/" + filename, exp, sig);
+            @RequestParam(required = false) String sig,
+            @RequestParam(required = false) Integer w) {
+        return serve(folder + "/" + filename, exp, sig, w);
     }
 
     @GetMapping("/{folder}/{sub}/{filename:.+}")
-    public ResponseEntity<Resource> twoLevels(
+    public ResponseEntity<byte[]> twoLevels(
             @PathVariable String folder,
             @PathVariable String sub,
             @PathVariable String filename,
             @RequestParam(required = false) Long exp,
-            @RequestParam(required = false) String sig) {
-        return serve(folder + "/" + sub + "/" + filename, exp, sig);
+            @RequestParam(required = false) String sig,
+            @RequestParam(required = false) Integer w) {
+        return serve(folder + "/" + sub + "/" + filename, exp, sig, w);
     }
 
     @GetMapping("/{folder}/{sub}/{nested}/{filename:.+}")
-    public ResponseEntity<Resource> threeLevels(
+    public ResponseEntity<byte[]> threeLevels(
             @PathVariable String folder,
             @PathVariable String sub,
             @PathVariable String nested,
             @PathVariable String filename,
             @RequestParam(required = false) Long exp,
-            @RequestParam(required = false) String sig) {
-        return serve(folder + "/" + sub + "/" + nested + "/" + filename, exp, sig);
+            @RequestParam(required = false) String sig,
+            @RequestParam(required = false) Integer w) {
+        return serve(folder + "/" + sub + "/" + nested + "/" + filename, exp, sig, w);
     }
 
-    private ResponseEntity<Resource> serve(String key, Long exp, String sig) {
+    private ResponseEntity<byte[]> serve(String key, Long exp, String sig, Integer width) {
         storageService.assertValidMediaSignature(key, exp, sig);
-        Resource resource = storageService.loadAsResource(key);
-        String filename = key.substring(key.lastIndexOf('/') + 1).toLowerCase();
-        MediaType type = MediaType.IMAGE_JPEG;
-        if (filename.endsWith(".png")) {
-            type = MediaType.IMAGE_PNG;
-        } else if (filename.endsWith(".webp")) {
-            type = MediaType.parseMediaType("image/webp");
-        }
+        StorageService.ServedMedia media = storageService.loadMedia(key, width);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=600")
-                .contentType(type)
-                .body(resource);
+                .contentType(MediaType.parseMediaType(media.contentType()))
+                .body(media.bytes());
     }
 }

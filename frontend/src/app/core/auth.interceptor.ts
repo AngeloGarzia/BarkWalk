@@ -21,7 +21,7 @@ function isJwtExpired(token: string | null): boolean {
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const authService = inject(AuthService);
   const router = inject(Router);
-  // JWT uniquement pour notre API — pas pour les appels externes (ex. dogapi.dog).
+  // JWT uniquement pour notre API — pas pour les appels externes.
   const isAppApi = req.url.startsWith('/api') || req.url.startsWith('/actuator');
   const isAuthEndpoint = req.url.startsWith('/api/auth/');
 

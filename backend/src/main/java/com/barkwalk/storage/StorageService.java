@@ -92,6 +92,57 @@ public class StorageService {
         return new StoredImage(key, sanitized.contentType());
     }
 
+    /** Enregistre un justificatif PDF, JPEG ou PNG (max 5 Mo). */
+    public StoredImage storeDocument(String folder, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier requis");
+        }
+        if (file.getSize() > MAX_IMAGE_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier trop lourd (max 5 Mo)");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier illisible");
+        }
+        if (bytes.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier requis");
+        }
+        if (bytes.length > MAX_IMAGE_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier trop lourd (max 5 Mo)");
+        }
+        byte[] payload = bytes;
+        String extension;
+        String contentType;
+        if (looksLikePdf(bytes)) {
+            extension = "pdf";
+            contentType = "application/pdf";
+        } else {
+            byte[] header = bytes.length >= 12 ? Arrays.copyOf(bytes, 12) : bytes;
+            DetectedImage detected = detectImage(header);
+            if (detected == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Formats acceptés : PDF, JPEG, PNG");
+            }
+            ImageSanitizer.SanitizedImage sanitized = ImageSanitizer.sanitize(bytes, detected.contentType());
+            payload = sanitized.bytes();
+            extension = sanitized.extension();
+            contentType = sanitized.contentType();
+        }
+        String key = createObjectKey(folder, "document." + extension);
+        Path target = resolveSafe(key);
+        try {
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.write(target, payload);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Échec enregistrement du document");
+        }
+        return new StoredImage(key, contentType);
+    }
+
     public void deleteObject(String storageKey) {
         if (storageKey == null || storageKey.isBlank()) {
             return;
@@ -100,6 +151,23 @@ public class StorageService {
             Files.deleteIfExists(resolveSafe(storageKey));
         } catch (IOException ignored) {
             // best-effort
+        }
+    }
+
+    public ServedMedia loadMedia(String storageKey, Integer maxSide) {
+        Resource resource = loadAsResource(storageKey);
+        String filename = storageKey.substring(storageKey.lastIndexOf('/') + 1).toLowerCase();
+        try (var in = resource.getInputStream()) {
+            byte[] bytes = in.readAllBytes();
+            if (filename.endsWith(".pdf") || looksLikePdf(bytes)) {
+                return new ServedMedia(bytes, "application/pdf");
+            }
+            String contentType = filename.endsWith(".png") ? "image/png" : "image/jpeg";
+            int side = ImageSanitizer.clampThumbSide(maxSide);
+            ImageSanitizer.SanitizedImage served = ImageSanitizer.thumbnail(bytes, contentType, side);
+            return new ServedMedia(served.bytes(), served.contentType());
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }
 
@@ -164,6 +232,15 @@ public class StorageService {
         }
     }
 
+    static boolean looksLikePdf(byte[] bytes) {
+        return bytes != null
+                && bytes.length >= 4
+                && bytes[0] == '%'
+                && bytes[1] == 'P'
+                && bytes[2] == 'D'
+                && bytes[3] == 'F';
+    }
+
     static DetectedImage detectImage(byte[] header) {
         if (header == null || header.length < 3) {
             return null;
@@ -204,4 +281,6 @@ public class StorageService {
     }
 
     record DetectedImage(String contentType, String extension) {}
+
+    public record ServedMedia(byte[] bytes, String contentType) {}
 }

@@ -51,6 +51,8 @@ class ProfileServiceTest {
     private StorageService storageService;
     @Mock
     private AuditService auditService;
+    @Mock
+    private com.barkwalk.common.NotificationService notificationService;
 
     @InjectMocks
     private ProfileService profileService;
@@ -134,6 +136,7 @@ class ProfileServiceTest {
         assertThat(response.phone()).isEqualTo("0611111111");
         verify(auditService)
                 .log(eq(1L), eq("PROFILE_SENSITIVE_EDIT"), eq("PROFILE"), eq(1L), anyString());
+        verify(notificationService).notifyProfileReviewInProgress(1L);
     }
 
     // Reste validée si seule modification de la bio.

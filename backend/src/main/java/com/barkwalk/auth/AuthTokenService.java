@@ -25,6 +25,7 @@ public class AuthTokenService {
     private static final Duration EMAIL_VERIFY_TTL = Duration.ofHours(24);
     private static final Duration PASSWORD_RESET_TTL = Duration.ofHours(1);
     private static final Duration MAGIC_LOGIN_TTL = Duration.ofMinutes(15);
+    static final Duration INVITATION_TTL = Duration.ofDays(7);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AuthTokenRepository authTokenRepository;
@@ -49,19 +50,26 @@ public class AuthTokenService {
         String link = publicLink("/auth/verify", raw);
         emailSender.send(
                 user.getEmail(),
-                "Vérifiez votre adresse e-mail Bark & Walk",
-                "Bonjour,\n\nConfirmez votre adresse en ouvrant ce lien (valable 24 h) :\n"
+                "Confirmez votre adresse e-mail — Bark & Walk",
+                "Bonjour,\n\n"
+                        + "Nous vous remercions de votre inscription sur Bark & Walk.\n\n"
+                        + "Pour confirmer votre adresse e-mail, veuillez ouvrir le lien ci-dessous. "
+                        + "Il reste valable 24 heures.\n"
                         + link
-                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
+                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer ce message.\n\n"
+                        + closing());
     }
 
     public void sendExistingAccountNotice(User user) {
         emailSender.send(
                 user.getEmail(),
-                "Vous avez déjà un compte Bark & Walk",
-                "Bonjour,\n\nUn essai d'inscription a été fait avec cette adresse. Vous avez déjà un compte.\n"
-                        + "Connectez-vous ou réinitialisez votre mot de passe si besoin.\n\n"
-                        + "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
+                "Vous disposez déjà d'un compte Bark & Walk",
+                "Bonjour,\n\n"
+                        + "Une tentative d'inscription a été effectuée avec cette adresse e-mail. "
+                        + "Un compte Bark & Walk existe déjà.\n\n"
+                        + "Vous pouvez vous connecter, ou réinitialiser votre mot de passe si vous en avez besoin.\n\n"
+                        + "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer ce message.\n\n"
+                        + closing());
     }
 
     @Transactional
@@ -70,10 +78,14 @@ public class AuthTokenService {
         String link = publicLink("/auth/reset", raw);
         emailSender.send(
                 user.getEmail(),
-                "Réinitialisation de votre mot de passe Bark & Walk",
-                "Bonjour,\n\nPour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 h) :\n"
+                "Réinitialisation de votre mot de passe — Bark & Walk",
+                "Bonjour,\n\n"
+                        + "Vous avez demandé à choisir un nouveau mot de passe. "
+                        + "Veuillez ouvrir le lien ci-dessous. Il reste valable 1 heure.\n"
                         + link
-                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
+                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer ce message. "
+                        + "Votre mot de passe actuel restera inchangé.\n\n"
+                        + closing());
     }
 
     @Transactional
@@ -82,10 +94,53 @@ public class AuthTokenService {
         String link = publicLink("/auth/magic", raw);
         emailSender.send(
                 user.getEmail(),
-                "Votre lien de connexion Bark & Walk",
-                "Bonjour,\n\nConnectez-vous en ouvrant ce lien (valable 15 min, usage unique) :\n"
+                "Votre lien de connexion — Bark & Walk",
+                "Bonjour,\n\n"
+                        + "Pour vous connecter à votre espace Bark & Walk, veuillez ouvrir le lien ci-dessous. "
+                        + "Il reste valable 15 minutes et ne peut être utilisé qu'une seule fois.\n"
                         + link
-                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n");
+                        + "\n\nSi vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer ce message.\n\n"
+                        + closing());
+    }
+
+    @Transactional
+    public void sendAdminLoginInvite(User user) {
+        String raw = issue(user.getId(), AuthTokenType.MAGIC_LOGIN, INVITATION_TTL);
+        String link = publicLink("/auth/magic", raw);
+        emailSender.sendRequired(
+                user.getEmail(),
+                "Invitation à vous connecter — Bark & Walk",
+                "Bonjour,\n\n"
+                        + "Un administrateur vous invite à vous connecter à Bark & Walk. "
+                        + "Veuillez ouvrir le lien ci-dessous. Il reste valable 7 jours et ne peut être utilisé qu'une seule fois.\n"
+                        + link
+                        + "\n\nSi vous n'attendiez pas cette invitation, vous pouvez ignorer ce message.\n\n"
+                        + closing());
+    }
+
+    public void sendAccountInvitation(String email, String rawToken, String firstName) {
+        String link = publicLink("/auth/invite", rawToken);
+        String hello = firstName == null || firstName.isBlank() ? "Bonjour," : "Bonjour " + firstName.trim() + ",";
+        emailSender.sendRequired(
+                email,
+                "Invitation à créer votre compte — Bark & Walk",
+                hello
+                        + "\n\nUn administrateur vous invite à créer votre compte Bark & Walk. "
+                        + "Veuillez ouvrir le lien ci-dessous. Il reste valable 7 jours.\n"
+                        + link
+                        + "\n\nVous choisirez ensuite votre mot de passe, puis vous serez connecté.\n\n"
+                        + "Si vous n'attendiez pas cette invitation, vous pouvez ignorer ce message.\n\n"
+                        + closing());
+    }
+
+    private static String closing() {
+        return "Nous vous remercions de votre confiance.\n\nBien cordialement,\nL'équipe Bark & Walk\n";
+    }
+
+    public String newRawToken() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional

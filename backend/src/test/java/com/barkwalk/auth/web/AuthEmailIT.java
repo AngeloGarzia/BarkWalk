@@ -187,6 +187,11 @@ class AuthEmailIT {
         public void send(String to, String subject, String textBody) {
             bodies.add(textBody);
         }
+
+        @Override
+        public void sendRequired(String to, String subject, String textBody) {
+            send(to, subject, textBody);
+        }
     }
 
     @TestConfiguration

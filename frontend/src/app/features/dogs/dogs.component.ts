@@ -2,10 +2,11 @@
 import { Component, HostListener, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { Dog, DogRequest } from '../../models/dog';
+import { Dog, DogDocument, DogRequest } from '../../models/dog';
 import { BreedService } from '../../services/breed.service';
 import { DOG_AVATAR_KEYS, dogAvatarLabel, dogAvatarSrc } from '../../shared/dog-avatar';
-import { dossierStatusLabel } from '../../shared/labels';
+import { docTypeLabel, documentStatusLabel, dossierStatusLabel } from '../../shared/labels';
+import { forkJoin } from 'rxjs';
 import {
   PhotoItem,
   PhotoUploaderComponent,
@@ -246,6 +247,48 @@ import {
                   [initialPhotos]="dog.photos ?? []"
                   (photosChange)="onDogPhotos(dog.id, $event)"
                 />
+                <div class="dog-docs">
+                  <h3>Documents du dossier</h3>
+                  <p class="field-hint">
+                    La vaccination et l’assurance RC, avec leur date d’expiration, sont nécessaires
+                    pour la validation.
+                  </p>
+                  @for (docType of requiredDocTypes; track docType) {
+                    <div class="doc-row">
+                      <strong>{{ docTypeLabel(docType) }}</strong>
+                      @if (documentOf(dog.id, docType); as doc) {
+                        <span>
+                          {{ documentStatusLabel(doc.status) }}
+                          @if (doc.expiresAt) {
+                            · expire le {{ doc.expiresAt }}
+                          }
+                        </span>
+                        @if (doc.signedUrl) {
+                          <a [href]="doc.signedUrl" target="_blank" rel="noopener">Voir</a>
+                        }
+                      } @else {
+                        <span class="muted">Non déposé</span>
+                      }
+                      <label>
+                        Date d’expiration
+                        <input
+                          type="date"
+                          [min]="todayIso"
+                          [value]="docExpiry(dog.id, docType)"
+                          (change)="setDocExpiry(dog.id, docType, $event)"
+                        />
+                      </label>
+                      <label class="doc-file">
+                        Fichier PDF, JPEG ou PNG
+                        <input
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png"
+                          (change)="uploadDocument(dog.id, docType, $event)"
+                        />
+                      </label>
+                    </div>
+                  }
+                </div>
               </li>
             }
           </ul>
@@ -559,6 +602,38 @@ import {
         padding: 0.75rem 1rem;
         border-radius: var(--radius-sm);
       }
+      .dog-docs {
+        margin-top: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+      }
+      .dog-docs h3 {
+        margin: 0;
+        font-size: 0.95rem;
+        color: var(--forest-deep);
+      }
+      .doc-row {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        padding: 0.55rem 0.65rem;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--bg, #fff);
+      }
+      .doc-row label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        font-size: 0.8rem;
+      }
+      .doc-row input[type='date'] {
+        font: inherit;
+        padding: 0.35rem 0.45rem;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+      }
       @media (max-width: 480px) {
         .form-row {
           grid-template-columns: 1fr;
@@ -574,6 +649,12 @@ export class DogsComponent implements OnInit {
 
   protected readonly dogs = signal<Dog[]>([]);
   protected readonly error = signal<string | null>(null);
+  protected readonly requiredDocTypes = ['VACCINATION', 'INSURANCE'] as const;
+  protected readonly documentsByDog = signal<Record<number, DogDocument[]>>({});
+  private readonly docExpiries = signal<Record<string, string>>({});
+  protected readonly docTypeLabel = docTypeLabel;
+  protected readonly documentStatusLabel = documentStatusLabel;
+  protected readonly todayIso = DogsComponent.localToday();
   protected readonly info = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
@@ -591,9 +672,9 @@ export class DogsComponent implements OnInit {
     const q = this.breedQuery().trim().toLowerCase();
     const all = this.breeds();
     if (!q) {
-      return all.slice(0, 40);
+      return all;
     }
-    return all.filter((b) => b.toLowerCase().includes(q)).slice(0, 40);
+    return all.filter((b) => b.toLowerCase().includes(q));
   });
 
   @HostListener('document:click', ['$event'])
@@ -692,6 +773,13 @@ export class DogsComponent implements OnInit {
     }
   }
 
+  private static localToday(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${now.getFullYear()}-${month}-${day}`;
+  }
+
   protected reload(): void {
     this.loading.set(true);
     this.error.set(null);
@@ -699,11 +787,78 @@ export class DogsComponent implements OnInit {
       next: (dogs) => {
         this.dogs.set(dogs);
         this.loading.set(false);
+        this.loadDocuments(dogs);
       },
       error: () => {
         this.error.set('Impossible de charger les chiens.');
         this.loading.set(false);
       },
+    });
+  }
+
+  protected documentOf(dogId: number, docType: string): DogDocument | undefined {
+    return (this.documentsByDog()[dogId] ?? []).find((doc) => doc.docType === docType);
+  }
+
+  protected docExpiry(dogId: number, docType: string): string {
+    return this.docExpiries()[dogId + ':' + docType] ?? this.documentOf(dogId, docType)?.expiresAt ?? '';
+  }
+
+  protected setDocExpiry(dogId: number, docType: string, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.docExpiries.update((current) => ({ ...current, [dogId + ':' + docType]: value }));
+  }
+
+  protected uploadDocument(dogId: number, docType: string, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    const expiresAt = this.docExpiry(dogId, docType);
+    if (!file) {
+      return;
+    }
+    if (!expiresAt) {
+      this.error.set('Indiquez la date d’expiration avant de déposer le document.');
+      input.value = '';
+      return;
+    }
+    const body = new FormData();
+    body.append('file', file);
+    this.error.set(null);
+    this.http
+      .post<DogDocument>(
+        `/api/dogs/${dogId}/documents/upload?docType=${encodeURIComponent(docType)}&expiresAt=${encodeURIComponent(expiresAt)}`,
+        body,
+      )
+      .subscribe({
+        next: (doc) => {
+          this.documentsByDog.update((current) => {
+            const others = (current[dogId] ?? []).filter((item) => item.docType !== doc.docType);
+            return { ...current, [dogId]: [...others, doc] };
+          });
+                          this.info.set(this.docTypeLabel(doc.docType) + ' enregistré.');
+          input.value = '';
+        },
+        error: (err: { error?: { title?: string; detail?: string } }) => {
+          this.error.set(err?.error?.title || err?.error?.detail || 'Dépôt du document impossible.');
+          input.value = '';
+        },
+      });
+  }
+
+  private loadDocuments(dogs: Dog[]): void {
+    if (dogs.length === 0) {
+      this.documentsByDog.set({});
+      return;
+    }
+    forkJoin(dogs.map((dog) => this.http.get<DogDocument[]>(`/api/dogs/${dog.id}/documents`))).subscribe({
+      next: (lists) => {
+        const next: Record<number, DogDocument[]> = {};
+        dogs.forEach((dog, index) => {
+          next[dog.id] = lists[index] ?? [];
+        });
+        this.documentsByDog.set(next);
+      },
+      error: () => this.error.set('Impossible de charger les documents.'),
     });
   }
 
@@ -791,10 +946,11 @@ export class DogsComponent implements OnInit {
   protected submit(id: number): void {
     this.http.post(`/api/dogs/${id}/submit`, {}).subscribe({
       next: () => {
-        this.info.set('Dossier soumis à la validation admin.');
+        this.info.set('Dossier soumis. Votre demande est en cours d’examen.');
         this.reload();
       },
-      error: () => this.error.set('Soumission impossible.'),
+      error: (err: { error?: { title?: string; detail?: string } }) =>
+        this.error.set(err?.error?.title || err?.error?.detail || 'Soumission impossible.'),
     });
   }
 

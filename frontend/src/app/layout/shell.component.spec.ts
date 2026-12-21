@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { signal } from '@angular/core';
 import { ShellComponent } from './shell.component';
 import { AuthService } from '../core/auth.service';
+import { AdminApprovalReminderService } from '../core/admin-approval-reminder.service';
 import { AttendanceReminderService } from '../core/attendance-reminder.service';
 
 const authStub = {
@@ -34,6 +35,13 @@ const attendanceStub = {
   ngOnDestroy: vi.fn(),
 };
 
+const approvalsStub = {
+  pending: signal({ dogs: 0, profiles: 0, total: 0 }),
+  pendingCount: signal(0),
+  refresh: vi.fn(),
+  ngOnDestroy: vi.fn(),
+};
+
 describe('ShellComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -42,6 +50,7 @@ describe('ShellComponent', () => {
         provideRouter([{ path: 'login', children: [] }]),
         { provide: AuthService, useValue: authStub },
         { provide: AttendanceReminderService, useValue: attendanceStub },
+        { provide: AdminApprovalReminderService, useValue: approvalsStub },
       ],
     }).compileComponents();
   });
@@ -81,6 +90,46 @@ describe('ShellComponent', () => {
   });
 
   // Pied de page : liens vers les trois pages légales publiques.
+  it('Ouvre le menu Balades avec Catalogue et Agenda.', () => {
+    authStub.canAccessCalendar.mockReturnValue(true);
+    const fixture = TestBed.createComponent(ShellComponent);
+    fixture.detectChanges();
+    const walks = [...fixture.nativeElement.querySelectorAll('button.tab')].find((btn: HTMLButtonElement) =>
+      (btn.getAttribute('aria-label') || '').startsWith('Balades'),
+    );
+    walks.click();
+    fixture.detectChanges();
+    const menu = fixture.nativeElement.querySelector('.walks-menu');
+    expect(menu).not.toBeNull();
+    expect(menu.textContent).toContain('Catalogue');
+    expect(menu.textContent).toContain('Agenda');
+    authStub.canAccessCalendar.mockReturnValue(false);
+  });
+
+  it('Affiche un warning clignotant sur Profil uniquement pour un admin.', () => {
+    authStub.loggedIn.set(true);
+    authStub.isAdmin.mockReturnValue(true);
+    approvalsStub.pendingCount.set(2);
+    const adminFixture = TestBed.createComponent(ShellComponent);
+    adminFixture.detectChanges();
+    const profile = adminFixture.nativeElement.querySelector(
+      'a.tab[aria-label="Profil — approbations à valider"]',
+    );
+    expect(profile).not.toBeNull();
+    expect(profile.querySelector('.warn-logo')).not.toBeNull();
+    adminFixture.destroy();
+
+    authStub.isAdmin.mockReturnValue(false);
+    const memberFixture = TestBed.createComponent(ShellComponent);
+    memberFixture.detectChanges();
+    expect(memberFixture.nativeElement.querySelector('.warn-logo')).toBeNull();
+    memberFixture.destroy();
+
+    authStub.loggedIn.set(false);
+    authStub.isAdmin.mockReturnValue(false);
+    approvalsStub.pendingCount.set(0);
+  });
+
   it('Affiche les liens légaux du pied de page.', () => {
     const fixture = TestBed.createComponent(ShellComponent);
     fixture.detectChanges();

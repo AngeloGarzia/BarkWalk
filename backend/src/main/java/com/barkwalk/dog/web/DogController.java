@@ -7,7 +7,10 @@ import com.barkwalk.dog.dto.DogDtos.DocumentResponse;
 import com.barkwalk.dog.dto.DogDtos.PhotoResponse;
 import com.barkwalk.dog.service.DogService;
 import jakarta.validation.Valid;
+import com.barkwalk.dog.dto.DocType;
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -76,5 +79,15 @@ public class DogController {
     @ResponseStatus(HttpStatus.CREATED)
     public DocumentResponse addDocument(@PathVariable Long id, @Valid @RequestBody DocumentRequest request) {
         return dogService.addDocument(id, request);
+    }
+
+    @PostMapping(value = "/{id}/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public DocumentResponse uploadDocument(
+            @PathVariable Long id,
+            @RequestParam DocType docType,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate expiresAt,
+            @RequestPart("file") MultipartFile file) {
+        return dogService.uploadDocument(id, docType, expiresAt, file);
     }
 }

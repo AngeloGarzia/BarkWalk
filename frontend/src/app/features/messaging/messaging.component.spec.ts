@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { MessagingComponent } from './messaging.component';
 import { AuthService } from '../../core/auth.service';
@@ -33,6 +34,7 @@ describe('MessagingComponent', () => {
       providers: [
         provideHttpClient(withXhr()),
         provideHttpClientTesting(),
+        provideRouter([]),
         { provide: AuthService, useValue: authStub },
       ],
     }).compileComponents();
@@ -56,5 +58,6 @@ describe('MessagingComponent', () => {
     expect(comp.typeLabel('WALK')).toBe('Balade');
     expect(comp.typeLabel('DIRECT')).toBe('Privé');
     expect(comp.typeLabel('SUPPORT')).toBe('Support');
+    expect(comp.typeLabel('DOG_REVIEW')).toBe('Dossier chien');
   });
 });

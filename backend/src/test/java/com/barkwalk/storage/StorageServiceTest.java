@@ -108,6 +108,42 @@ class StorageServiceTest {
                 .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    // Réduit une image trop grande à une taille compatible.
+    @Test
+    void storeImage_downscalesOversizedJpeg() throws Exception {
+        StoredImage stored = storageService.storeImage(
+                "walks/1/promo", new MockMultipartFile("f", "big.jpg", "image/jpeg", jpegBytes(2400, 1800)));
+        BufferedImage saved = ImageIO.read(tempDir.resolve(stored.storageKey()).toFile());
+        assertThat(saved).isNotNull();
+        assertThat(Math.max(saved.getWidth(), saved.getHeight())).isLessThanOrEqualTo(1600);
+        assertThat(saved.getWidth()).isEqualTo(1600);
+        assertThat(saved.getHeight()).isEqualTo(1200);
+    }
+
+    @Test
+    void loadMedia_servesCatalogThumb() throws Exception {
+        StoredImage stored = storageService.storeImage(
+                "walks/1/promo", new MockMultipartFile("f", "big.jpg", "image/jpeg", jpegBytes(1600, 1200)));
+        StorageService.ServedMedia media = storageService.loadMedia(stored.storageKey(), 640);
+        BufferedImage thumb = ImageIO.read(new java.io.ByteArrayInputStream(media.bytes()));
+        assertThat(thumb).isNotNull();
+        assertThat(Math.max(thumb.getWidth(), thumb.getHeight())).isEqualTo(640);
+        assertThat((long) media.bytes().length).isLessThan(Files.size(tempDir.resolve(stored.storageKey())));
+    }
+
+    // Enregistre un PDF et le sert sans le traiter comme une image.
+    @Test
+    void storeDocument_keepsPdfBytes() throws Exception {
+        byte[] pdf = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        StoredImage stored = storageService.storeDocument(
+                "dogs/1/documents", new MockMultipartFile("file", "vaccin.pdf", "application/pdf", pdf));
+        assertThat(stored.contentType()).isEqualTo("application/pdf");
+        assertThat(stored.storageKey()).endsWith(".pdf");
+        StorageService.ServedMedia media = storageService.loadMedia(stored.storageKey(), 640);
+        assertThat(media.contentType()).isEqualTo("application/pdf");
+        assertThat(media.bytes()).isEqualTo(pdf);
+    }
+
     // Refuse les tentatives de traversée de répertoires.
     @Test
     void resolveSafe_rejectsPathTraversal() {

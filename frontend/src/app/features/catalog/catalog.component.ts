@@ -117,7 +117,9 @@ interface RosterResponse {
         <div class="page-header-row">
           <div>
             <h1>Promenades disponibles</h1>
-            <p class="subtitle">Sélectionnez votre ville pour découvrir les promeneurs.</p>
+            <p class="subtitle">
+              Sélectionnez une ville ou un code postal pour filtrer ou pour commencer à créer une balade
+            </p>
           </div>
           @if (canCreateCommunityWalk()) {
             <button type="button" class="btn-create" (click)="openCreateModal()">
@@ -186,13 +188,15 @@ interface RosterResponse {
               @for (walk of myUpcomingWalks(); track walk.id) {
                 <li class="archived-item">
                   @if (walk.promoPhotoUrls?.[0]; as thumb) {
-                    <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
-                    <app-photo-credit
-                      [author]="walk.promoPhotoAuthor"
-                      [licenseShortName]="walk.promoPhotoLicenseShortName"
-                      [licenseUrl]="walk.promoPhotoLicenseUrl"
-                      [sourceUrl]="walk.promoPhotoSourceUrl"
-                    />
+                    <div class="walk-media">
+                      <img class="walk-thumb sm" [src]="catalogThumb(thumb)" [alt]="walk.title" />
+                      <app-photo-credit
+                        [author]="walk.promoPhotoAuthor"
+                        [licenseShortName]="walk.promoPhotoLicenseShortName"
+                        [licenseUrl]="walk.promoPhotoLicenseUrl"
+                        [sourceUrl]="walk.promoPhotoSourceUrl"
+                      />
+                    </div>
                   }
                   <div class="archived-info">
                     <h3>
@@ -279,13 +283,15 @@ interface RosterResponse {
               (click)="onPinSelected(walk.id)"
             >
               @if (walk.promoPhotoUrls?.[0]; as thumb) {
-                <img class="walk-thumb" [src]="thumb" [alt]="walk.title" />
-                <app-photo-credit
-                  [author]="walk.promoPhotoAuthor"
-                  [licenseShortName]="walk.promoPhotoLicenseShortName"
-                  [licenseUrl]="walk.promoPhotoLicenseUrl"
-                  [sourceUrl]="walk.promoPhotoSourceUrl"
-                />
+                <div class="walk-media">
+                  <img class="walk-thumb" [src]="catalogThumb(thumb)" [alt]="walk.title" />
+                  <app-photo-credit
+                    [author]="walk.promoPhotoAuthor"
+                    [licenseShortName]="walk.promoPhotoLicenseShortName"
+                    [licenseUrl]="walk.promoPhotoLicenseUrl"
+                    [sourceUrl]="walk.promoPhotoSourceUrl"
+                  />
+                </div>
               }
               <div class="walk-info">
                 <h3>
@@ -407,13 +413,15 @@ interface RosterResponse {
                               @for (walk of dept.walks; track walk.id) {
                                 <li class="archived-item">
                                   @if (walk.promoPhotoUrls?.[0]; as thumb) {
-                                    <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
-                                    <app-photo-credit
-                                      [author]="walk.promoPhotoAuthor"
-                                      [licenseShortName]="walk.promoPhotoLicenseShortName"
-                                      [licenseUrl]="walk.promoPhotoLicenseUrl"
-                                      [sourceUrl]="walk.promoPhotoSourceUrl"
-                                    />
+                                    <div class="walk-media">
+                                      <img class="walk-thumb sm" [src]="catalogThumb(thumb)" [alt]="walk.title" />
+                                      <app-photo-credit
+                                        [author]="walk.promoPhotoAuthor"
+                                        [licenseShortName]="walk.promoPhotoLicenseShortName"
+                                        [licenseUrl]="walk.promoPhotoLicenseUrl"
+                                        [sourceUrl]="walk.promoPhotoSourceUrl"
+                                      />
+                                    </div>
                                   }
                                   <div class="archived-info">
                                     <h3>
@@ -491,13 +499,15 @@ interface RosterResponse {
                 @for (walk of archived(); track walk.id) {
                   <li class="archived-item">
                     @if (walk.promoPhotoUrls?.[0]; as thumb) {
-                      <img class="walk-thumb sm" [src]="thumb" [alt]="walk.title" />
-                      <app-photo-credit
-                        [author]="walk.promoPhotoAuthor"
-                        [licenseShortName]="walk.promoPhotoLicenseShortName"
-                        [licenseUrl]="walk.promoPhotoLicenseUrl"
-                        [sourceUrl]="walk.promoPhotoSourceUrl"
-                      />
+                      <div class="walk-media">
+                        <img class="walk-thumb sm" [src]="catalogThumb(thumb)" [alt]="walk.title" />
+                        <app-photo-credit
+                          [author]="walk.promoPhotoAuthor"
+                          [licenseShortName]="walk.promoPhotoLicenseShortName"
+                          [licenseUrl]="walk.promoPhotoLicenseUrl"
+                          [sourceUrl]="walk.promoPhotoSourceUrl"
+                        />
+                      </div>
                     }
                     <div class="archived-info">
                       <h3>
@@ -919,6 +929,13 @@ interface RosterResponse {
       .walk-card:hover {
         transform: translateY(-2px);
         box-shadow: var(--shadow-md);
+      }
+      .walk-media {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        flex-shrink: 0;
+        max-width: 5.6rem;
       }
       .walk-thumb {
         width: 4.6rem;
@@ -1351,6 +1368,49 @@ interface RosterResponse {
       .pad {
         padding: 0.85rem 1rem 1rem;
       }
+      @media (max-width: 719px) {
+        .walk-card,
+        .archived-item {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: start;
+          gap: 0.7rem 0.75rem;
+        }
+        .walk-card {
+          padding: 0.85rem;
+        }
+        .walk-media {
+          grid-column: 1 / -1;
+          width: 100%;
+          max-width: none;
+        }
+        .walk-card .walk-thumb {
+          width: 100%;
+          height: 10rem;
+          border-radius: 16px;
+        }
+        .archived-item .walk-thumb.sm {
+          width: 100%;
+          height: 8.2rem;
+          border-radius: 14px;
+        }
+        .walk-info,
+        .archived-info {
+          min-width: 0;
+        }
+        .walk-meta,
+        .mine-actions,
+        .archived-item > .btn-book {
+          justify-self: end;
+          align-self: start;
+        }
+        .walk-info p {
+          display: -webkit-box;
+          -webkit-line-clamp: 4;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+      }
     `,
   ],
 })
@@ -1393,6 +1453,16 @@ export class CatalogComponent implements OnInit, OnDestroy {
 
   protected readonly walkTypeLabel = walkTypeLabel;
   protected readonly walkStatusLabel = walkStatusLabel;
+
+  protected catalogThumb(url: string): string {
+    if (!url || url.includes('w=')) {
+      return url;
+    }
+    if (!url.includes('/api/media/')) {
+      return url;
+    }
+    return url + (url.includes('?') ? '&' : '?') + 'w=640';
+  }
 
   protected readonly adminStatusOptions: ReadonlyArray<{ value: string; label: string }> = [
     { value: '', label: 'Toutes' },

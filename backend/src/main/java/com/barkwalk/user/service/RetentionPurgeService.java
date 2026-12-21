@@ -110,9 +110,13 @@ public class RetentionPurgeService {
                 try {
                     emailSender.send(
                             email,
-                            "Votre compte Bark & Walk sera supprimé dans 30 jours",
-                            "Faute de connexion depuis une longue période, votre compte sera anonymisé dans 30 jours. "
-                                    + "Connectez-vous pour le conserver.");
+                            "Votre compte sera anonymisé dans 30 jours — Bark & Walk",
+                            "Bonjour,\n\n"
+                                    + "Faute de connexion depuis une longue période, votre compte Bark & Walk "
+                                    + "sera anonymisé dans 30 jours.\n\n"
+                                    + "Pour le conserver, il vous suffit de vous reconnecter.\n\n"
+                                    + "Nous vous remercions de votre confiance.\n\n"
+                                    + "Bien cordialement,\nL'équipe Bark & Walk\n");
                     markWarningSent(userId, now);
                     sent++;
                 } catch (RuntimeException ex) {

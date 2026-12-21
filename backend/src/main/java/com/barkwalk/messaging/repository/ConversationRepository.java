@@ -14,6 +14,11 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
     List<Conversation> findByConversationTypeAndArchivedAtIsNull(String conversationType);
 
+    Optional<Conversation> findFirstByDogIdAndConversationTypeAndArchivedAtIsNullOrderByIdAsc(
+            Long dogId, String conversationType);
+
+    List<Conversation> findByDogIdAndConversationTypeAndArchivedAtIsNull(Long dogId, String conversationType);
+
     @Query(
             """
             select c from Conversation c

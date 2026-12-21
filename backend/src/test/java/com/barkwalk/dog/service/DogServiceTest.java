@@ -53,6 +53,14 @@ class DogServiceTest {
     private AuditService auditService;
     @Mock
     private DogDossierService dogDossierService;
+    @Mock
+    private com.barkwalk.user.repository.ProfileRepository profileRepository;
+    @Mock
+    private com.barkwalk.user.repository.UserRepository userRepository;
+    @Mock
+    private com.barkwalk.messaging.service.MessagingService messagingService;
+    @Mock
+    private com.barkwalk.common.NotificationService notificationService;
 
     @InjectMocks
     private DogService dogService;
@@ -67,6 +75,14 @@ class DogServiceTest {
                 .doNothing()
                 .when(dogDossierService)
                 .assertReadyForAdminValidation(org.mockito.ArgumentMatchers.anyLong());
+        org.mockito.Mockito.lenient()
+                .doNothing()
+                .when(dogDossierService)
+                .acceptRequiredDocumentsForAdmin(org.mockito.ArgumentMatchers.anyLong());
+        org.mockito.Mockito.lenient()
+                .doNothing()
+                .when(dogDossierService)
+                .assertDocumentsPresentForSubmit(org.mockito.ArgumentMatchers.anyLong());
     }
 
     @AfterEach
@@ -106,6 +122,7 @@ class DogServiceTest {
         when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
         var response = dogService.submit(5L);
         assertThat(response.dossierStatus()).isEqualTo("PENDING");
+        verify(notificationService).notifyDogDossierInProgress(1L, dog.getName());
     }
 
     // Passe en attente et enregistre si modification de champ sensible.
@@ -148,6 +165,7 @@ class DogServiceTest {
         assertThat(response.sizeCategory()).isEqualTo("MEDIUM");
         verify(auditService)
                 .log(eq(1L), eq("DOG_SENSITIVE_EDIT"), eq("DOG"), eq(5L), org.mockito.ArgumentMatchers.anyString());
+        verify(notificationService).notifyDogDossierInProgress(1L, "Rex");
     }
 
     // Reste validée si seule modification de champs libres.
@@ -224,8 +242,10 @@ class DogServiceTest {
         when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
         var response = dogService.validate(5L);
         assertThat(response.dossierStatus()).isEqualTo("VALIDATED");
+        verify(dogDossierService).acceptRequiredDocumentsForAdmin(5L);
         verify(dogDossierService).assertReadyForAdminValidation(5L);
         verify(auditService).log(eq(2L), eq("DOG_VALIDATE"), eq("DOG"), eq(5L), eq(null));
+        verify(messagingService).closeDogReviewConversations(5L);
     }
 
     // Refuse la validation sans documents obligatoires.
@@ -236,9 +256,11 @@ class DogServiceTest {
         Dog dog = ownedDog(5L, 1L);
         dog.setDossierStatus("PENDING");
         when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
-        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vaccination and insurance must be validated and not expired"))
+        org.mockito.Mockito.doThrow(new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Ajoutez le justificatif de vaccination et l’attestation d’assurance RC, non expirés, avant l’approbation."))
                 .when(dogDossierService)
-                .assertReadyForAdminValidation(5L);
+                .acceptRequiredDocumentsForAdmin(5L);
         assertThatThrownBy(() -> dogService.validate(5L))
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
@@ -270,10 +292,10 @@ class DogServiceTest {
         when(storageService.createObjectKey(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn("dogs/5/uuid-vaccine.pdf");
         when(storageService.signedPutUrl("dogs/5/uuid-vaccine.pdf")).thenReturn("https://put");
-        when(storageService.signedGetUrl("dogs/5/uuid-vaccine.pdf")).thenReturn("https://signed");
+        when(storageService.publicMediaUrl("dogs/5/uuid-vaccine.pdf")).thenReturn("https://media");
         var doc = dogService.addDocument(
                 5L, new DocumentRequest(DocType.VACCINATION, "vaccine.pdf", LocalDate.now().plusYears(1)));
-        assertThat(doc.signedUrl()).isEqualTo("https://signed");
+        assertThat(doc.signedUrl()).isEqualTo("https://media");
         assertThat(doc.uploadUrl()).isEqualTo("https://put");
 
         when(documentRepository.findByDogId(5L)).thenReturn(List.of());
@@ -294,8 +316,39 @@ class DogServiceTest {
     // Liste les dossiers en attente de validation.
     @Test
     void pending_lists() {
+        SecurityTestSupport.clear();
+        SecurityTestSupport.authenticate(2L, "admin@example.com", Role.ADMIN);
         when(dogRepository.findByDossierStatus("PENDING")).thenReturn(List.of());
         assertThat(dogService.pending()).isEmpty();
+    }
+
+    // La fiche d'attente expose le maître et les champs du chien.
+    @Test
+    void pending_includesOwnerAndDogCard() {
+        SecurityTestSupport.clear();
+        SecurityTestSupport.authenticate(2L, "admin@example.com", Role.ADMIN);
+        Dog dog = ownedDog(5L, 1L);
+        dog.setDossierStatus("PENDING");
+        dog.setSociabilityDogs("GOOD");
+        dog.setIdentificationNumber("184629374827");
+        when(dogRepository.findByDossierStatus("PENDING")).thenReturn(List.of(dog));
+        com.barkwalk.user.domain.Profile profile = new com.barkwalk.user.domain.Profile();
+        profile.setFirstName("Camille");
+        profile.setLastName("Durand");
+        when(profileRepository.findById(1L)).thenReturn(Optional.of(profile));
+        com.barkwalk.user.domain.User owner = new com.barkwalk.user.domain.User();
+        owner.setRoles(new java.util.HashSet<>(java.util.Set.of(Role.USER, Role.MEMBER)));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(owner));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of());
+
+        var pending = dogService.pending();
+
+        assertThat(pending).hasSize(1);
+        assertThat(pending.getFirst().breed()).isEqualTo("Berger");
+        assertThat(pending.getFirst().ownerFirstName()).isEqualTo("Camille");
+        assertThat(pending.getFirst().ownerLastName()).isEqualTo("Durand");
+        assertThat(pending.getFirst().ownerRoles()).contains("MEMBER", "USER");
+        assertThat(pending.getFirst().sociabilityDogs()).isEqualTo("GOOD");
     }
 
     // Réinitialise en brouillon si pas validée après modification.
@@ -344,9 +397,9 @@ class DogServiceTest {
         doc.setStorageKey("dogs/5/v.pdf");
         doc.setStatus("PENDING");
         when(documentRepository.findByDogId(5L)).thenReturn(List.of(doc));
-        when(storageService.signedGetUrl("dogs/5/v.pdf")).thenReturn("https://get");
+        when(storageService.publicMediaUrl("dogs/5/v.pdf")).thenReturn("/api/media/dogs/5/v.pdf");
         assertThat(dogService.documents(5L)).hasSize(1);
-        assertThat(dogService.documents(5L).getFirst().signedUrl()).isEqualTo("https://get");
+        assertThat(dogService.documents(5L).getFirst().signedUrl()).isEqualTo("/api/media/dogs/5/v.pdf");
     }
 
     // Supprime les photos après validation de la transaction.

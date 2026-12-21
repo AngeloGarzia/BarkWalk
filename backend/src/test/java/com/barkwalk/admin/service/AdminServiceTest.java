@@ -6,11 +6,14 @@ import static org.mockito.Mockito.when;
 import com.barkwalk.admin.dto.AdminDtos.DashboardResponse;
 import com.barkwalk.admin.dto.AdminDtos.FinanceResponse;
 import com.barkwalk.admin.dto.AdminDtos.SettingResponse;
+import com.barkwalk.admin.dto.AdminDtos.PendingApprovalsResponse;
 import com.barkwalk.booking.repository.BookingRepository;
+import com.barkwalk.dog.repository.DogRepository;
 import com.barkwalk.membership.repository.MembershipRepository;
 import com.barkwalk.payment.domain.Payment;
 import com.barkwalk.payment.repository.PaymentRepository;
 import com.barkwalk.payment.service.PaymentService;
+import com.barkwalk.user.repository.ProfileRepository;
 import com.barkwalk.user.repository.UserRepository;
 import com.barkwalk.walk.repository.WalkRepository;
 import java.util.List;
@@ -30,6 +33,8 @@ class AdminServiceTest {
     @Mock private PaymentRepository paymentRepository;
     @Mock private BusinessSettingsService businessSettingsService;
     @Mock private PaymentService paymentService;
+    @Mock private DogRepository dogRepository;
+    @Mock private ProfileRepository profileRepository;
 
     @InjectMocks
     private AdminService adminService;
@@ -101,5 +106,18 @@ class AdminServiceTest {
         FinanceResponse result = adminService.finance();
 
         assertThat(result.payments()).isEmpty();
+    }
+
+    /** Additionne les dossiers chiens et profils encore en attente. */
+    @Test
+    void pendingApprovals_sumsDogsAndProfiles() {
+        when(dogRepository.countByDossierStatus("PENDING")).thenReturn(2L);
+        when(profileRepository.countByReviewStatus("PENDING")).thenReturn(1L);
+
+        PendingApprovalsResponse result = adminService.pendingApprovals();
+
+        assertThat(result.dogs()).isEqualTo(2L);
+        assertThat(result.profiles()).isEqualTo(1L);
+        assertThat(result.total()).isEqualTo(3L);
     }
 }

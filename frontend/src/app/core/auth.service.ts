@@ -30,6 +30,20 @@ export interface RegisterResponse {
   message: string;
 }
 
+export interface InvitationPreview {
+  email: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+export interface AcceptInvitationRequest {
+  token: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  acceptTerms: boolean;
+}
+
 const ACCESS_KEY = 'bw_access_token';
 const REFRESH_KEY = 'bw_refresh_token';
 
@@ -178,6 +192,16 @@ export class AuthService {
 
   magicLogin(token: string): Observable<AuthResponse> {
     return this.http.post<AuthResponse>('/api/auth/magic-login', { token }).pipe(tap((res) => this.store(res)));
+  }
+
+  previewInvitation(token: string): Observable<InvitationPreview> {
+    return this.http.get<InvitationPreview>('/api/auth/invitations', { params: { token } });
+  }
+
+  acceptInvitation(payload: AcceptInvitationRequest): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>('/api/auth/invitations/accept', payload)
+      .pipe(tap((res) => this.store(res)));
   }
 
   refreshSession(): Observable<AuthResponse> {

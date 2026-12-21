@@ -18,6 +18,8 @@ public interface ProfileRepository extends JpaRepository<Profile, Long> {
 
     List<Profile> findByReviewStatusOrderByUpdatedAtAsc(String reviewStatus);
 
+    long countByReviewStatus(String reviewStatus);
+
     @Query("""
             SELECT COUNT(p) > 0 FROM Profile p
             WHERE lower(p.pseudo) = lower(:pseudo)

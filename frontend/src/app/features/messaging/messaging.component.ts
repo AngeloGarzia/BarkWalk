@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 
 interface MemberSummary {
@@ -95,7 +96,7 @@ interface MessageRow {
                         <span class="badge">{{ c.unreadCount }}</span>
                       }
                       @if (c.archivedAt) {
-                        <span class="archived">Archivé</span>
+                        <span class="archived">{{ archivedLabel(c) }}</span>
                       }
                     </div>
                     <strong class="title">{{ c.title }}</strong>
@@ -120,13 +121,13 @@ interface MessageRow {
                   {{ typeLabel(conv.conversationType) }}
                   · {{ conv.members.length }} participant{{ conv.members.length > 1 ? 's' : '' }}
                   @if (conv.archivedAt) {
-                    · archivé
+                    · {{ archivedLabel(conv).toLowerCase() }}
                   }
                 </p>
               </div>
             </header>
 
-            @if (conv.conversationType === 'WALK' || conv.conversationType === 'DIRECT') {
+            @if (conv.conversationType === 'WALK' || conv.conversationType === 'DIRECT' || conv.conversationType === 'DOG_REVIEW') {
               <div class="members">
                 @for (m of participants(conv); track m.userId) {
                   <div class="member-row">
@@ -169,7 +170,13 @@ interface MessageRow {
             @if (isAdmin() && !isParticipant(conv)) {
               <p class="banner warn">Lecture seule (modération) — vous n’êtes pas participant de ce fil.</p>
             } @else if (conv.archivedAt) {
-              <p class="banner warn">Ce fil est archivé — plus d’envoi possible.</p>
+              <p class="banner warn">
+                {{
+                  conv.conversationType === 'DOG_REVIEW'
+                    ? 'Cette conversation est clôturée — plus d’envoi possible.'
+                    : 'Ce fil est archivé — plus d’envoi possible.'
+                }}
+              </p>
             } @else {
               <form class="composer" (ngSubmit)="send()">
                 <label class="sr-only" for="msg-body">Message</label>
@@ -510,6 +517,7 @@ interface MessageRow {
 export class MessagingComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly conversations = signal<ConversationRow[]>([]);
   protected readonly messages = signal<MessageRow[]>([]);
@@ -545,6 +553,8 @@ export class MessagingComponent implements OnInit {
         return 'Support';
       case 'MODERATION':
         return 'Modération';
+      case 'DOG_REVIEW':
+        return 'Dossier chien';
       case 'GROUP':
         return 'Balade';
       default:
@@ -569,6 +579,10 @@ export class MessagingComponent implements OnInit {
     return me != null && (conv.members || []).some((m) => m.userId === me);
   }
 
+  protected archivedLabel(conv: ConversationRow): string {
+    return conv.conversationType === 'DOG_REVIEW' ? 'Clôturée' : 'Archivé';
+  }
+
   protected loadConversations(): void {
     this.loadingList.set(true);
     this.error.set(null);
@@ -583,6 +597,12 @@ export class MessagingComponent implements OnInit {
         if (sid != null) {
           const updated = rows.find((r) => r.id === sid) || null;
           this.selected.set(updated);
+        } else {
+          const requested = Number(this.route.snapshot.queryParamMap.get('conversation'));
+          const found = Number.isFinite(requested) ? rows.find((r) => r.id === requested) : undefined;
+          if (found) {
+            this.openConversation(found);
+          }
         }
       },
       error: (err: HttpErrorResponse) => {

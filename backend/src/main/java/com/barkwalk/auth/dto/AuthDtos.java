@@ -43,4 +43,13 @@ public final class AuthDtos {
             @NotBlank String token, @NotBlank @Size(min = 12, max = 72) String password) {}
 
     public record MagicLoginRequest(@NotBlank String token) {}
+
+    public record InvitationPreviewResponse(String email, String firstName, String lastName) {}
+
+    public record AcceptInvitationRequest(
+            @NotBlank String token,
+            @NotBlank @Size(min = 12, max = 72) String password,
+            @NotBlank @Size(max = 80) String firstName,
+            @NotBlank @Size(max = 80) String lastName,
+            @AssertTrue boolean acceptTerms) {}
 }
