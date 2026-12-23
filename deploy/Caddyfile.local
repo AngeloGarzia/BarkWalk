@@ -6,10 +6,15 @@ localhost {
 		format filter {
 			wrap json
 			fields {
+				request>uri query {
+					replace token REDACTED
+				}
 				request>headers>Cookie delete
 				request>headers>Authorization delete
 				request>headers>cookie delete
 				request>headers>authorization delete
+				request>headers>Referer delete
+				request>headers>referer delete
 			}
 		}
 	}
@@ -19,7 +24,7 @@ localhost {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
+		Referrer-Policy "no-referrer"
 		X-Frame-Options "DENY"
 		Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
 		Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https://tiles.openfreemap.org https://*.openfreemap.org https://api.maptiler.com https://api.stripe.com https://*.stripe.com; worker-src 'self' blob:; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com"

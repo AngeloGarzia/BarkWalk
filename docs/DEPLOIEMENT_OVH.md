@@ -204,6 +204,7 @@ Ne pas utiliser `docker system prune --volumes` : cela supprimerait les données
 - Hébergeur : OVH, France (VPS) ; sous-traitants listés (Stripe, Brevo).
 - Durées de conservation : comptes, messages, photos, journaux.
 - Journaux d’accès Caddy / Docker : conservation au plus 6 mois. Les adresses IP servent uniquement à la sécurité (abus, incident).
+- Les jetons d’invitation, de vérification d’e-mail, de réinitialisation et de lien magique ne doivent jamais apparaître dans les journaux. Caddy remplace le paramètre `token` par `REDACTED` et n’enregistre pas les en-têtes `Cookie`, `Authorization` ni `Referer`.
 - Droit d’accès / suppression déjà prévu côté application (`PrivacyService`).
 - Sauvegardes chiffrées (`age`), rotation 14 jours. Les suppressions de compte restent dans ces copies jusqu’à expiration.
 - HTTPS obligatoire, cookies / jetons JWT hors localStorage si évolution ultérieure.
