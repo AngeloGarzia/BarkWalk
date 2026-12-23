@@ -270,7 +270,7 @@ import {
                           }
                         </span>
                         @if (doc.signedUrl) {
-                          <a [href]="doc.signedUrl" target="_blank" rel="noopener">Voir</a>
+                          <a [href]="doc.signedUrl" target="_blank" rel="noopener">Télécharger</a>
                         }
                       } @else {
                         <span class="muted">Non déposé</span>

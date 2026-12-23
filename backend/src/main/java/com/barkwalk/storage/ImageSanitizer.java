@@ -280,10 +280,16 @@ final class ImageSanitizer {
     }
 
     static int clampThumbSide(Integer requested) {
-        if (requested == null) {
+        if (requested == null || requested <= 0) {
             return MAX_SIDE;
         }
-        return Math.max(64, Math.min(requested, MAX_SIDE));
+        int[] allowed = {160, 320, 640, 1024, 1600};
+        for (int side : allowed) {
+            if (requested <= side) {
+                return side;
+            }
+        }
+        return MAX_SIDE;
     }
 
     private static int subsampleFor(int width, int height, int maxSide) {

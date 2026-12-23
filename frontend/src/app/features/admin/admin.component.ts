@@ -410,7 +410,7 @@ const ASSIGNABLE_ROLES = ['USER', 'MEMBER', 'COMMUNITY_ORG', 'WALKER_STAFF', 'WA
                               · expire le {{ doc.expiresAt | date: 'd MMMM yyyy' }}
                             }
                             @if (doc.signedUrl) {
-                              · <a [href]="doc.signedUrl" target="_blank" rel="noopener">Voir</a>
+                              · <a [href]="doc.signedUrl" target="_blank" rel="noopener">Télécharger</a>
                             }
                           </li>
                         }

@@ -133,6 +133,25 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void media_limitIsThreeHundredPerMinutePerIp() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter();
+        for (int i = 0; i < 300; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(getRequest("/api/media/profiles/1/photo.jpg"), response, okChain());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        filter.doFilter(getRequest("/api/media/profiles/1/photo.jpg"), blocked, okChain());
+        assertThat(blocked.getStatus()).isEqualTo(429);
+
+        MockHttpServletRequest otherIp = getRequest("/api/media/profiles/1/photo.jpg");
+        otherIp.setRemoteAddr("198.51.100.20");
+        MockHttpServletResponse otherClient = new MockHttpServletResponse();
+        filter.doFilter(otherIp, otherClient, okChain());
+        assertThat(otherClient.getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void webImageImport_limitIsTenPerHourPerUser() throws Exception {
         RateLimitFilter filter = new RateLimitFilter();
         SecurityTestSupport.authenticate(1L, "a@example.com", Role.USER);

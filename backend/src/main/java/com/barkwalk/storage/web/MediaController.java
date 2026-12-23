@@ -56,9 +56,13 @@ public class MediaController {
     private ResponseEntity<byte[]> serve(String key, Long exp, String sig, Integer width) {
         storageService.assertValidMediaSignature(key, exp, sig);
         StorageService.ServedMedia media = storageService.loadMedia(key, width);
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=600")
-                .contentType(MediaType.parseMediaType(media.contentType()))
-                .body(media.bytes());
+                .contentType(MediaType.parseMediaType(media.contentType()));
+        if ("application/pdf".equals(media.contentType())) {
+            response.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"justificatif.pdf\"")
+                    .header("X-Content-Type-Options", "nosniff");
+        }
+        return response.body(media.bytes());
     }
 }

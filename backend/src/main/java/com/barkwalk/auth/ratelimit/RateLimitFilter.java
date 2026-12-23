@@ -79,6 +79,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.GET.matches(method) && "/api/web-images/thumb".equals(path)) {
             return new Limit("web-image-thumbs", clientKey(request), 60, Duration.ofMinutes(1));
         }
+        if (HttpMethod.GET.matches(method) && path.startsWith("/api/media/")) {
+            return new Limit("media", clientKey(request), 300, Duration.ofMinutes(1));
+        }
         if (HttpMethod.GET.matches(method) && path.startsWith("/api/web-images")) {
             return new Limit("web-images", actorKey(request), 20, Duration.ofMinutes(1));
         }
