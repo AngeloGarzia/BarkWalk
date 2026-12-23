@@ -2,6 +2,8 @@ package com.barkwalk.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,16 +23,28 @@ class WebImageSearchServiceTest {
     @Mock
     private WikimediaImageClient wikimediaImageClient;
 
+    @Mock
+    private StorageService storageService;
+
     @InjectMocks
     private WebImageSearchService webImageSearchService;
 
-    // Normalise la requête avant d'interroger Commons.
+    // Normalise la requête avant d'interroger Commons et signe la vignette.
     @Test
-    void search_sanitizesQuery() {
+    void search_sanitizesQueryAndSignsThumb() {
         WebImageHit hit = new WebImageHit("File:A.jpg", "A.jpg", "https://thumb.wikimedia.org/a.jpg", "CC0", "A");
         when(wikimediaImageClient.search("parc chiens", 24)).thenReturn(List.of(hit));
+        when(storageService.signWebThumb(eq("https://thumb.wikimedia.org/a.jpg"), anyLong())).thenReturn("signed");
 
-        assertThat(webImageSearchService.search("  parc   chiens ")).containsExactly(hit);
+        List<WebImageHit> hits = webImageSearchService.search("  parc   chiens ");
+
+        assertThat(hits).hasSize(1);
+        assertThat(hits.getFirst().pageTitle()).isEqualTo("File:A.jpg");
+        assertThat(hits.getFirst().thumbUrl())
+                .startsWith("/api/web-images/thumb?")
+                .contains("url=https%3A%2F%2Fthumb.wikimedia.org%2Fa.jpg")
+                .contains("exp=")
+                .contains("sig=signed");
         verify(wikimediaImageClient).search("parc chiens", 24);
     }
 

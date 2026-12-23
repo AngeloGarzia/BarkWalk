@@ -10,6 +10,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.barkwalk.storage.WebImageDtos.DownloadedWebImage;
 import com.barkwalk.storage.WebImageDtos.WebImageHit;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.List;
@@ -19,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -143,6 +148,29 @@ class WikimediaImageClientTest {
         server.verify();
     }
 
+    // Une vignette trop lourde est refusée sans lire au-delà de 2 Mo.
+    @Test
+    void downloadThumb_rejectsOversizedWithoutReadingPastLimit() {
+        byte[] payload = new byte[(int) (2L * 1024 * 1024) + 8_192];
+        payload[0] = (byte) 0xFF;
+        payload[1] = (byte) 0xD8;
+        payload[2] = (byte) 0xFF;
+        CountingInputStream counting = new CountingInputStream(new ByteArrayInputStream(payload));
+        server.expect(requestTo("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg"))
+                .andRespond(request -> {
+                    MockClientHttpResponse response = new MockClientHttpResponse(counting, HttpStatus.OK);
+                    response.getHeaders().setContentType(MediaType.IMAGE_JPEG);
+                    return response;
+                });
+
+        assertThatThrownBy(() -> client.downloadThumb("https://thumb.wikimedia.org/wikipedia/commons/thumb/p.jpg"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(counting.bytesRead()).isLessThanOrEqualTo((2L * 1024 * 1024) + 1);
+        server.verify();
+    }
+
     @Test
     void downloadThumb_rejectsForeignHost() {
         assertThatThrownBy(() -> client.downloadThumb("https://evil.example/a.jpg"))
@@ -205,6 +233,36 @@ class WikimediaImageClientTest {
             assertThat(landed.get()).isZero();
         } finally {
             http.stop(0);
+        }
+    }
+
+    private static final class CountingInputStream extends FilterInputStream {
+        private long bytesRead;
+
+        private CountingInputStream(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) {
+                bytesRead++;
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int read = super.read(buffer, offset, length);
+            if (read > 0) {
+                bytesRead += read;
+            }
+            return read;
+        }
+
+        long bytesRead() {
+            return bytesRead;
         }
     }
 

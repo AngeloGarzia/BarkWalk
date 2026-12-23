@@ -29,9 +29,13 @@ public class WebImageController {
     }
 
     // Vignette servie par l'application : les balises img n'envoient pas le jeton JWT.
+    // L'URL doit être celle émise par la recherche authentifiée (exp + sig).
     @GetMapping("/thumb")
-    public ResponseEntity<byte[]> thumb(@RequestParam String url) {
-        WebImageThumb image = webImageSearchService.thumb(url);
+    public ResponseEntity<byte[]> thumb(
+            @RequestParam(required = false) String url,
+            @RequestParam(required = false) Long exp,
+            @RequestParam(required = false) String sig) {
+        WebImageThumb image = webImageSearchService.thumb(url, exp, sig);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.maxAge(Duration.ofHours(6)).cachePublic())

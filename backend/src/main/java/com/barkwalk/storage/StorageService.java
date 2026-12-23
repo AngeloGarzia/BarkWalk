@@ -222,10 +222,32 @@ public class StorageService {
     }
 
     public String sign(String storageKey, long exp) {
+        return hmac(storageKey + "\n" + exp);
+    }
+
+    // Signature distincte des URLs média : une signature /api/media ne doit jamais ouvrir une vignette.
+    public String signWebThumb(String url, long exp) {
+        return hmac("webthumb\n" + url + "\n" + exp);
+    }
+
+    public void assertValidWebThumbSignature(String url, Long exp, String sig) {
+        if (url == null || url.isBlank() || exp == null || sig == null || sig.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Signature vignette manquante");
+        }
+        if (Instant.now().getEpochSecond() > exp) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "URL vignette expirée");
+        }
+        String expected = signWebThumb(url, exp);
+        if (!constantTimeEquals(expected, sig)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Signature vignette invalide");
+        }
+    }
+
+    private String hmac(String payload) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(signingSecret, "HmacSHA256"));
-            byte[] digest = mac.doFinal((storageKey + "\n" + exp).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (Exception e) {
             throw new IllegalStateException("Unable to sign media URL", e);

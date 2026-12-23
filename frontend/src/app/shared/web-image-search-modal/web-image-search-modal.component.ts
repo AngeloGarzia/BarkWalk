@@ -263,16 +263,9 @@ export class WebImageSearchModalComponent implements OnInit {
     this.closed.emit();
   }
 
-  // Les vignettes passent par l'API pour s'afficher même si le navigateur bloque Wikimedia.
+  // L'API renvoie déjà l'URL de vignette signée ; la modale l'utilise telle quelle.
   protected thumbSrc(hit: WebImageHit): string {
-    const raw = hit.thumbUrl?.trim() ?? '';
-    if (!raw) {
-      return '';
-    }
-    if (raw.startsWith('/api/web-images/thumb?')) {
-      return raw;
-    }
-    return '/api/web-images/thumb?url=' + encodeURIComponent(raw);
+    return hit.thumbUrl?.trim() ?? '';
   }
 
   protected search(): void {

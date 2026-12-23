@@ -50,7 +50,10 @@ describe('WebImageSearchModalComponent', () => {
       {
         pageTitle: 'File:Parc.jpg',
         title: 'Parc.jpg',
-        thumbUrl: 'https://thumb.wikimedia.org/parc.jpg',
+        thumbUrl:
+          '/api/web-images/thumb?url=' +
+          encodeURIComponent('https://thumb.wikimedia.org/parc.jpg') +
+          '&exp=1893456000&sig=abc123',
         license: 'CC0',
       },
     ]);
@@ -58,7 +61,9 @@ describe('WebImageSearchModalComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Parc.jpg');
     const img = fixture.nativeElement.querySelector('img') as HTMLImageElement | null;
     expect(img?.getAttribute('src')).toBe(
-      '/api/web-images/thumb?url=' + encodeURIComponent('https://thumb.wikimedia.org/parc.jpg'),
+      '/api/web-images/thumb?url=' +
+        encodeURIComponent('https://thumb.wikimedia.org/parc.jpg') +
+        '&exp=1893456000&sig=abc123',
     );
     http.verify();
   });

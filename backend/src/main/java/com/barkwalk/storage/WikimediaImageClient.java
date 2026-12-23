@@ -93,7 +93,7 @@ public class WikimediaImageClient {
         if (rawUrl != null && rawUrl.length() > 2000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL image invalide");
         }
-        byte[] bytes = downloadBytes(rawUrl);
+        byte[] bytes = downloadBytes(rawUrl, MAX_THUMB_BYTES);
         if (bytes.length > MAX_THUMB_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde");
         }
@@ -121,7 +121,7 @@ public class WikimediaImageClient {
         }
         requireFreeLicense(info);
         String downloadUrl = pickDownloadUrl(info);
-        byte[] bytes = downloadBytes(downloadUrl);
+        byte[] bytes = downloadBytes(downloadUrl, MAX_IMAGE_BYTES);
         if (looksLikeWebp(bytes)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Format non pris en charge");
         }
@@ -222,14 +222,15 @@ public class WikimediaImageClient {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Recherche d'images indisponible");
     }
 
-    private byte[] downloadBytes(String rawUrl) {
-        return downloadBytes(requireAllowedImageUrl(rawUrl), 0);
+    private byte[] downloadBytes(String rawUrl, long maxBytes) {
+        return downloadBytes(requireAllowedImageUrl(rawUrl), 0, maxBytes);
     }
 
-    private byte[] downloadBytes(URI current, int hop) {
+    private byte[] downloadBytes(URI current, int hop, long maxBytes) {
         if (hop > MAX_REDIRECTS) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
         }
+        int readLimit = (int) Math.min(maxBytes, Integer.MAX_VALUE - 1L) + 1;
         try {
             byte[] bytes = restClient.get().uri(current).exchange((request, response) -> {
                 int status = response.getStatusCode().value();
@@ -243,9 +244,10 @@ public class WikimediaImageClient {
                     if (in == null) {
                         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");
                     }
-                    byte[] data = in.readNBytes((int) MAX_IMAGE_BYTES + 1);
-                    if (data.length > MAX_IMAGE_BYTES) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image trop lourde (max 5 Mo)");
+                    byte[] data = in.readNBytes(readLimit);
+                    if (data.length > maxBytes) {
+                        String message = maxBytes <= MAX_THUMB_BYTES ? "Image trop lourde" : "Image trop lourde (max 5 Mo)";
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
                     }
                     return data;
                 } catch (IOException ex) {
@@ -259,14 +261,14 @@ public class WikimediaImageClient {
         } catch (RedirectSignal redirect) {
             URI next = resolveRedirect(current, redirect.location);
             requireAllowedImageUrl(next.toString());
-            return downloadBytes(next, hop + 1);
+            return downloadBytes(next, hop + 1, maxBytes);
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (RestClientException ex) {
             if (ex.getCause() instanceof RedirectSignal redirect) {
                 URI next = resolveRedirect(current, redirect.location);
                 requireAllowedImageUrl(next.toString());
-                return downloadBytes(next, hop + 1);
+                return downloadBytes(next, hop + 1, maxBytes);
             }
             log.warn("Wikimedia download failed: {}", sanitizeLog(ex.getMessage()));
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Téléchargement de l'image impossible");

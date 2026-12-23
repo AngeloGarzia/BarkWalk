@@ -171,6 +171,13 @@ class StorageServiceTest {
         assertThat(storageService.sign("a", 11)).isNotEqualTo(storageService.sign("a1", 1));
     }
 
+    // Une signature média n'est jamais une signature de vignette web.
+    @Test
+    void signWebThumb_usesDistinctDomainFromMedia() {
+        assertThat(storageService.signWebThumb("profiles/1/photo.jpg", 11))
+                .isNotEqualTo(storageService.sign("profiles/1/photo.jpg", 11));
+    }
+
     // Rejette une signature media expirée.
     @Test
     void publicMediaUrl_rejectsExpiredSignature() {
