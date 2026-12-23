@@ -106,6 +106,20 @@ class NotificationServiceTest {
         verify(emailSender).send(eq(null), anyString(), anyString());
     }
 
+    // Confirme la validation sous réserve documentaire.
+    @Test
+    void notifyDogValidated_withGrace_mailsOwner() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, "lea@example.com")));
+        when(profileRepository.findById(1L)).thenReturn(Optional.of(profile(1L, "Léa")));
+
+        notificationService.notifyDogValidated(1L, "Donald", java.time.LocalDate.of(2026, 12, 31));
+
+        verify(emailSender)
+                .send(eq("lea@example.com"), contains("sous réserve"), contains("huit jours"));
+        verify(emailSender)
+                .send(eq("lea@example.com"), contains("sous réserve"), contains("31 décembre 2026"));
+    }
+
     // Informe le maître et les administrateurs du dossier en cours.
     @Test
     void notifyDogDossierInProgress_mailsOwnerAndAdmins() {

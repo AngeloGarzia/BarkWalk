@@ -41,7 +41,7 @@ public final class DogDtos {
             BigDecimal weightKg, String sizeCategory, String identificationNumber, String energyLevel,
             String sociabilityDogs, String sociabilityHumans, String recallLevel, String leashPulling,
             String attentionNotes, String dangerCategory, String dossierStatus, String refusalReason,
-            Instant createdAt, List<PhotoResponse> photos, String avatarKey
+            Instant createdAt, List<PhotoResponse> photos, String avatarKey, LocalDate documentsDueAt
     ) {}
 
     public record DocumentRequest(

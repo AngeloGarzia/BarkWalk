@@ -80,6 +80,10 @@ public class Dog {
     @Column(name = "refusal_reason")
     private String refusalReason;
 
+    /** Date limite pour fournir vaccination + assurance après une validation sous réserve. */
+    @Column(name = "documents_due_at")
+    private LocalDate documentsDueAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -248,6 +252,14 @@ public class Dog {
 
     public void setRefusalReason(String refusalReason) {
         this.refusalReason = refusalReason;
+    }
+
+    public LocalDate getDocumentsDueAt() {
+        return documentsDueAt;
+    }
+
+    public void setDocumentsDueAt(LocalDate documentsDueAt) {
+        this.documentsDueAt = documentsDueAt;
     }
 
     public Instant getCreatedAt() {

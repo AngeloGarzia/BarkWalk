@@ -25,6 +25,7 @@ import com.barkwalk.user.domain.User;
 import com.barkwalk.user.repository.ProfileRepository;
 import com.barkwalk.user.repository.UserRepository;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -103,6 +104,7 @@ public class DogService {
             // Profil déjà validé : champs sensibles → repasse en file d’attente admin.
             dog.setDossierStatus("PENDING");
             dog.setRefusalReason(null);
+            dog.setDocumentsDueAt(null);
             auditService.log(
                     SecurityUtils.currentUserId(),
                     SENSITIVE_EDIT_AUDIT,
@@ -133,7 +135,6 @@ public class DogService {
     @Transactional
     public DogResponse submit(Long id) {
         Dog dog = owned(id);
-        dogDossierService.assertDocumentsPresentForSubmit(id);
         boolean alreadyPending = "PENDING".equals(dog.getDossierStatus());
         dog.setDossierStatus("PENDING");
         dog.setUpdatedAt(Instant.now());
@@ -153,14 +154,17 @@ public class DogService {
     public DogResponse validate(Long id) {
         requireAdmin();
         Dog dog = dogRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        // R2 : l’approbation valide les pièces présentes, puis exige vaccination + assurance à jour.
-        dogDossierService.acceptRequiredDocumentsForAdmin(id);
-        dogDossierService.assertReadyForAdminValidation(id);
+        // L’admin peut approuver sans justificatifs : les pièces présentes sont validées,
+        // sinon une réserve de huit jours est ouverte et le maître en est informé.
+        boolean documentsComplete = dogDossierService.acceptRequiredDocumentsForAdmin(id);
         dog.setDossierStatus("VALIDATED");
         dog.setRefusalReason(null);
+        LocalDate documentsDueAt = documentsComplete ? null : dogDossierService.documentGraceDueDate();
+        dog.setDocumentsDueAt(documentsDueAt);
         dog.setUpdatedAt(Instant.now());
         auditService.log(SecurityUtils.currentUserId(), "DOG_VALIDATE", "DOG", id, null);
         messagingService.closeDogReviewConversations(id);
+        notificationService.notifyDogValidated(dog.getOwnerId(), dog.getName(), documentsDueAt);
         return toResponse(dog);
     }
 
@@ -170,6 +174,7 @@ public class DogService {
         Dog dog = dogRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         dog.setDossierStatus("REFUSED");
         dog.setRefusalReason(reason);
+        dog.setDocumentsDueAt(null);
         dog.setUpdatedAt(Instant.now());
         auditService.log(SecurityUtils.currentUserId(), "DOG_REFUSE", "DOG", id, reason);
         return toResponse(dog);
@@ -256,6 +261,8 @@ public class DogService {
         if (previousKey != null && !previousKey.equals(stored.storageKey())) {
             StorageTx.deleteAfterCommit(storageService, previousKey);
         }
+        Dog dog = dogRepository.findById(dogId).orElse(null);
+        dogDossierService.settleDocumentsAfterUpload(dog);
         return toDocument(doc, null);
     }
 
@@ -472,7 +479,8 @@ public class DogService {
                 dog.getRefusalReason(),
                 dog.getCreatedAt(),
                 photos,
-                dog.getAvatarKey() == null || dog.getAvatarKey().isBlank() ? "01" : dog.getAvatarKey());
+                dog.getAvatarKey() == null || dog.getAvatarKey().isBlank() ? "01" : dog.getAvatarKey(),
+                dog.getDocumentsDueAt());
     }
 
     private PhotoResponse toPhoto(DogPhoto photo) {

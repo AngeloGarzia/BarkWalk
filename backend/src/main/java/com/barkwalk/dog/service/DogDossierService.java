@@ -3,6 +3,7 @@ package com.barkwalk.dog.service;
 import com.barkwalk.booking.domain.Booking;
 import com.barkwalk.booking.repository.BookingRepository;
 import com.barkwalk.common.AuditService;
+import com.barkwalk.common.NotificationService;
 import com.barkwalk.common.SecurityUtils;
 import com.barkwalk.dog.domain.Dog;
 import com.barkwalk.dog.domain.DogDocument;
@@ -25,6 +26,7 @@ public class DogDossierService {
     public static final String DOC_VACCINATION = "VACCINATION";
     public static final String DOC_INSURANCE = "INSURANCE";
     public static final Set<String> REQUIRED_DOC_TYPES = Set.of(DOC_VACCINATION, DOC_INSURANCE);
+    public static final int DOCUMENT_GRACE_DAYS = 8;
     private static final Set<String> ACTIVE_BOOKING_STATUSES = Set.of("CONFIRMED", "PENDING_PAYMENT");
 
     private final DogRepository dogRepository;
@@ -32,18 +34,21 @@ public class DogDossierService {
     private final BookingRepository bookingRepository;
     private final WalkRepository walkRepository;
     private final AuditService auditService;
+    private final NotificationService notificationService;
 
     public DogDossierService(
             DogRepository dogRepository,
             DogDocumentRepository documentRepository,
             BookingRepository bookingRepository,
             WalkRepository walkRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            NotificationService notificationService) {
         this.dogRepository = dogRepository;
         this.documentRepository = documentRepository;
         this.bookingRepository = bookingRepository;
         this.walkRepository = walkRepository;
         this.auditService = auditService;
+        this.notificationService = notificationService;
     }
 
     /** R2 : inscription uniquement si dossier validé et documents requis non expirés. */
@@ -70,62 +75,41 @@ public class DogDossierService {
                 .allMatch(type -> docs.stream().anyMatch(d -> type.equals(d.getDocType()) && isCurrentlyValid(d, today)));
     }
 
-    @Transactional(readOnly = true)
-    public void assertReadyForAdminValidation(Long dogId) {
-        if (!hasValidRequiredDocuments(dogId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId));
-        }
+    public LocalDate documentGraceDueDate() {
+        return LocalDate.now().plusDays(DOCUMENT_GRACE_DAYS);
     }
 
     /**
      * L’admin valide le dossier : les pièces présentes et non expirées passent en VALIDATED.
+     * L’absence de justificatif n’empêche pas l’approbation ; elle ouvre alors une réserve de huit jours.
+     *
+     * @return vrai si vaccination et assurance sont désormais validées et à jour
      */
     @Transactional
-    public void acceptRequiredDocumentsForAdmin(Long dogId) {
+    public boolean acceptRequiredDocumentsForAdmin(Long dogId) {
         LocalDate today = LocalDate.now();
         List<DogDocument> docs = documentRepository.findByDogId(dogId);
         for (String type : List.of(DOC_VACCINATION, DOC_INSURANCE)) {
             DogDocument candidate = latestUsable(docs, type, today);
-            if (candidate == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId));
-            }
-            if (!"VALIDATED".equals(candidate.getStatus())) {
+            if (candidate != null && !"VALIDATED".equals(candidate.getStatus())) {
                 candidate.setStatus("VALIDATED");
                 documentRepository.save(candidate);
             }
         }
+        return hasValidRequiredDocuments(dogId);
     }
 
-    /** Soumission : les deux justificatifs doivent être déposés et non expirés. */
-    @Transactional(readOnly = true)
-    public void assertDocumentsPresentForSubmit(Long dogId) {
-        LocalDate today = LocalDate.now();
-        List<DogDocument> docs = documentRepository.findByDogId(dogId);
-        if (latestUsable(docs, DOC_VACCINATION, today) == null || latestUsable(docs, DOC_INSURANCE, today) == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, missingRequiredDocumentsMessage(dogId, "la soumission"));
+    /** Après dépôt pendant une réserve, lève l’échéance dès que les deux justificatifs sont à jour. */
+    @Transactional
+    public void settleDocumentsAfterUpload(Dog dog) {
+        if (dog == null || !"VALIDATED".equals(dog.getDossierStatus())) {
+            return;
         }
-    }
-
-    String missingRequiredDocumentsMessage(Long dogId) {
-        return missingRequiredDocumentsMessage(dogId, "l’approbation");
-    }
-
-    String missingRequiredDocumentsMessage(Long dogId, String nextStep) {
-        LocalDate today = LocalDate.now();
-        List<DogDocument> docs = documentRepository.findByDogId(dogId);
-        boolean vaccineOk = latestUsable(docs, DOC_VACCINATION, today) != null;
-        boolean insuranceOk = latestUsable(docs, DOC_INSURANCE, today) != null;
-        if (!vaccineOk && !insuranceOk) {
-            return "Ajoutez le justificatif de vaccination et l’attestation d’assurance RC, non expirés, avant "
-                    + nextStep
-                    + ".";
+        if (acceptRequiredDocumentsForAdmin(dog.getId())) {
+            dog.setDocumentsDueAt(null);
+            dog.setUpdatedAt(Instant.now());
+            dogRepository.save(dog);
         }
-        if (!vaccineOk) {
-            return "Ajoutez le justificatif de vaccination, non expiré, avant " + nextStep + ".";
-        }
-        return "Ajoutez l’attestation d’assurance RC, non expirée, avant " + nextStep + ".";
     }
 
     private static DogDocument latestUsable(List<DogDocument> docs, String type, LocalDate today) {
@@ -179,7 +163,9 @@ public class DogDossierService {
         }
         if (requiredDocExpired && !"EXPIRED".equals(dog.getDossierStatus())) {
             markDossierExpired(dog);
+            return;
         }
+        expireDocumentGraceIfNeeded(dog);
     }
 
     @Transactional
@@ -195,8 +181,25 @@ public class DogDossierService {
         return count;
     }
 
+    private void expireDocumentGraceIfNeeded(Dog dog) {
+        if (!"VALIDATED".equals(dog.getDossierStatus()) || dog.getDocumentsDueAt() == null) {
+            return;
+        }
+        if (hasValidRequiredDocuments(dog.getId())) {
+            dog.setDocumentsDueAt(null);
+            dog.setUpdatedAt(Instant.now());
+            dogRepository.save(dog);
+            return;
+        }
+        if (dog.getDocumentsDueAt().isBefore(LocalDate.now())) {
+            markDossierExpired(dog);
+            notificationService.notifyDogDocumentGraceExpired(dog.getOwnerId(), dog.getName());
+        }
+    }
+
     private void markDossierExpired(Dog dog) {
         dog.setDossierStatus("EXPIRED");
+        dog.setDocumentsDueAt(null);
         dog.setUpdatedAt(Instant.now());
         dogRepository.save(dog);
         flagFutureBookings(dog.getId());

@@ -397,7 +397,10 @@ const ASSIGNABLE_ROLES = ['USER', 'MEMBER', 'COMMUNITY_ORG', 'WALKER_STAFF', 'WA
                   <div class="dog-docs">
                     <h3>Documents du dossier</h3>
                     @if (!dog.documents || dog.documents.length === 0) {
-                      <p class="muted">Aucun document renseigné. La vaccination et l’assurance RC sont nécessaires pour approuver.</p>
+                      <p class="muted">
+                        Aucun document renseigné. L’approbation reste possible, avec une réserve de huit
+                        jours pour fournir la vaccination et l’assurance RC.
+                      </p>
                     } @else {
                       <ul>
                         @for (doc of dog.documents; track doc.id) {

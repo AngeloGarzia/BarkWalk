@@ -232,6 +232,11 @@ import {
                     @if (dog.dossierStatus === 'REFUSED' && dog.refusalReason) {
                       <span class="review-hint refuse">{{ dog.refusalReason }}</span>
                     }
+                    @if (dog.dossierStatus === 'VALIDATED' && dog.documentsDueAt) {
+                      <span class="review-hint">
+                        Validé sous réserve : déposez les documents avant le {{ formatDueDate(dog.documentsDueAt) }}
+                      </span>
+                    }
                   </div>
                   <div class="actions">
                     <button type="button" class="btn-ghost" (click)="startEdit(dog)">Modifier</button>
@@ -250,8 +255,9 @@ import {
                 <div class="dog-docs">
                   <h3>Documents du dossier</h3>
                   <p class="field-hint">
-                    La vaccination et l’assurance RC, avec leur date d’expiration, sont nécessaires
-                    pour la validation.
+                    La vaccination et l’assurance RC restent nécessaires pour inscrire le chien aux
+                    balades. Une validation peut être accordée sous réserve de les fournir sous huit
+                    jours.
                   </p>
                   @for (docType of requiredDocTypes; track docType) {
                     <div class="doc-row">
@@ -279,13 +285,16 @@ import {
                         />
                       </label>
                       <label class="doc-file">
-                        Fichier PDF, JPEG ou PNG
+                        <span class="doc-file-btn">
+                          {{ documentOf(dog.id, docType) ? 'Remplacer le document' : 'Ajouter un document' }}
+                        </span>
                         <input
                           type="file"
                           accept="application/pdf,image/jpeg,image/png"
                           (change)="uploadDocument(dog.id, docType, $event)"
                         />
                       </label>
+                      <span class="doc-file-hint">PDF, JPEG ou PNG</span>
                     </div>
                   }
                 </div>
@@ -634,6 +643,53 @@ import {
         border: 1px solid var(--line);
         border-radius: var(--radius-sm);
       }
+      .doc-row label.doc-file {
+        position: relative;
+        display: inline-flex;
+        flex-direction: row;
+        align-items: center;
+        align-self: flex-start;
+        gap: 0;
+        margin-top: 0.15rem;
+      }
+      .dog-list .doc-file-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.15rem;
+        padding: 0.45rem 1rem;
+        border: none;
+        border-radius: var(--radius-pill);
+        background: var(--forest);
+        color: var(--on-forest);
+        font-family: var(--font-display);
+        font-size: 0.82rem;
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+        cursor: pointer;
+        box-shadow: var(--shadow-sm);
+      }
+      .doc-file:hover .doc-file-btn {
+        filter: brightness(1.05);
+      }
+      .doc-file:focus-within .doc-file-btn {
+        outline: 2px solid var(--cta);
+        outline-offset: 2px;
+      }
+      .doc-file input[type='file'] {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+        font-size: 0;
+      }
+      .doc-file-hint {
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
       @media (max-width: 480px) {
         .form-row {
           grid-template-columns: 1fr;
@@ -754,6 +810,21 @@ export class DogsComponent implements OnInit {
 
   protected statusLabel(status: string): string {
     return dossierStatusLabel(status);
+  }
+
+  protected formatDueDate(value: string | null | undefined): string {
+    if (!value) {
+      return '';
+    }
+    const [year, month, day] = value.split('-').map(Number);
+    if (!year || !month || !day) {
+      return value;
+    }
+    return new Date(year, month - 1, day).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
   }
 
   protected sizeLabel(size: string): string {

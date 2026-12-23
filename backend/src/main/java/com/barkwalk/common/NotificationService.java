@@ -109,6 +109,68 @@ public class NotificationService {
         notifyWalkTomorrow(walkId, userId, null);
     }
 
+    /**
+     * Confirme au maître la validation du chien. Si une date d'échéance est fournie,
+     * la validation est accordée sous réserve de déposer les justificatifs sous huit jours.
+     */
+    public void notifyDogValidated(Long ownerId, String dogName, java.time.LocalDate documentsDueAt) {
+        String email = emailOf(ownerId);
+        String dog = dogName == null || dogName.isBlank() ? "votre chien" : dogName.trim();
+        if (documentsDueAt == null) {
+            emailSender.send(
+                    email,
+                    "Le dossier de " + dog + " a été validé — Bark & Walk",
+                    hello(ownerId)
+                            + "\n\nNous avons le plaisir de vous confirmer que le dossier de "
+                            + dog
+                            + " a été validé.\n\n"
+                            + "Vous pouvez désormais inscrire "
+                            + dog
+                            + " aux balades depuis le catalogue.\n\n"
+                            + publicUrl("/catalog")
+                            + "\n\n"
+                            + closing());
+            return;
+        }
+        String due = documentsDueAt.format(
+                java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH));
+        emailSender.send(
+                email,
+                "Le dossier de " + dog + " a été validé sous réserve — Bark & Walk",
+                hello(ownerId)
+                        + "\n\nNous avons le plaisir de vous confirmer que le dossier de "
+                        + dog
+                        + " a été validé.\n\n"
+                        + "Cette validation est accordée sous réserve : vous disposez d'un délai de huit jours, "
+                        + "jusqu'au "
+                        + due
+                        + ", pour déposer le justificatif de vaccination et l'attestation d'assurance RC "
+                        + "depuis votre espace Mes chiens. Les inscriptions aux balades resteront indisponibles "
+                        + "tant que ces documents n'auront pas été fournis.\n\n"
+                        + publicUrl("/dogs")
+                        + "\n\n"
+                        + closing());
+    }
+
+    /** Informe le maître que la réserve documentaire de huit jours est échue. */
+    public void notifyDogDocumentGraceExpired(Long ownerId, String dogName) {
+        String email = emailOf(ownerId);
+        String dog = dogName == null || dogName.isBlank() ? "votre chien" : dogName.trim();
+        emailSender.send(
+                email,
+                "Délai documentaire échu pour " + dog + " — Bark & Walk",
+                hello(ownerId)
+                        + "\n\nLe délai de huit jours accordé pour fournir le justificatif de vaccination "
+                        + "et l'attestation d'assurance RC de "
+                        + dog
+                        + " est arrivé à échéance.\n\n"
+                        + "Le dossier a été suspendu. Vous pouvez déposer les documents depuis votre espace "
+                        + "Mes chiens, puis mettre à jour la fiche pour une nouvelle validation.\n\n"
+                        + publicUrl("/dogs")
+                        + "\n\n"
+                        + closing());
+    }
+
     /** Informe le maître que le dossier de son chien est en cours d'examen. */
     public void notifyDogDossierInProgress(Long ownerId, String dogName) {
         String email = emailOf(ownerId);

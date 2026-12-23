@@ -32,6 +32,8 @@ export interface Dog {
   dangerCategory?: string | null;
   dossierStatus: string;
   refusalReason?: string | null;
+  /** Échéance pour fournir les justificatifs après une validation sous réserve. */
+  documentsDueAt?: string | null;
   createdAt: string;
   photos?: DogPhoto[];
   /** Sticker prédéfini 01–20 (affiché sur les balades). */

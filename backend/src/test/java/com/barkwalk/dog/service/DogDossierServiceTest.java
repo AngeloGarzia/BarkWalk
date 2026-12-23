@@ -43,6 +43,8 @@ class DogDossierServiceTest {
     private WalkRepository walkRepository;
     @Mock
     private AuditService auditService;
+    @Mock
+    private com.barkwalk.common.NotificationService notificationService;
 
     @InjectMocks
     private DogDossierService dogDossierService;
@@ -148,7 +150,7 @@ class DogDossierServiceTest {
         when(documentRepository.findByDogId(5L)).thenReturn(List.of(vaccine, insurance));
         when(documentRepository.save(any(DogDocument.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        dogDossierService.acceptRequiredDocumentsForAdmin(5L);
+        assertThat(dogDossierService.acceptRequiredDocumentsForAdmin(5L)).isTrue();
 
         assertThat(vaccine.getStatus()).isEqualTo("VALIDATED");
         assertThat(insurance.getStatus()).isEqualTo("VALIDATED");
@@ -156,19 +158,33 @@ class DogDossierServiceTest {
         verify(documentRepository).save(insurance);
     }
 
-    // Refuse l’approbation si un justificatif manque.
+    // Autorise l’approbation même si un justificatif manque.
     @Test
-    void acceptRequiredDocumentsForAdmin_rejectsMissingInsurance() {
-        when(documentRepository.findByDogId(5L))
-                .thenReturn(List.of(pendingDoc("VACCINATION", LocalDate.now().plusMonths(6))));
+    void acceptRequiredDocumentsForAdmin_allowsMissingInsurance() {
+        DogDocument vaccine = pendingDoc("VACCINATION", LocalDate.now().plusMonths(6));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of(vaccine));
+        when(documentRepository.save(any(DogDocument.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThatThrownBy(() -> dogDossierService.acceptRequiredDocumentsForAdmin(5L))
-                .isInstanceOf(ResponseStatusException.class)
-                .satisfies(ex -> {
-                    ResponseStatusException rse = (ResponseStatusException) ex;
-                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-                    assertThat(rse.getReason()).contains("assurance");
-                });
+        assertThat(dogDossierService.acceptRequiredDocumentsForAdmin(5L)).isFalse();
+        assertThat(vaccine.getStatus()).isEqualTo("VALIDATED");
+    }
+
+    // Expire le dossier si la réserve documentaire de huit jours est dépassée.
+    @Test
+    void refreshExpiry_expiresOverdueDocumentGrace() {
+        Dog dog = dog(5L, "VALIDATED");
+        dog.setOwnerId(1L);
+        dog.setName("Donald");
+        dog.setDocumentsDueAt(LocalDate.now().minusDays(1));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of());
+        when(dogRepository.save(dog)).thenReturn(dog);
+        when(bookingRepository.findByDogId(5L)).thenReturn(List.of());
+
+        dogDossierService.refreshExpiry(dog);
+
+        assertThat(dog.getDossierStatus()).isEqualTo("EXPIRED");
+        assertThat(dog.getDocumentsDueAt()).isNull();
+        verify(notificationService).notifyDogDocumentGraceExpired(1L, "Donald");
     }
 
     // Exige les deux types de documents obligatoires.

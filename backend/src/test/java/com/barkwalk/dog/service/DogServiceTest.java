@@ -72,17 +72,11 @@ class DogServiceTest {
                 .when(photoRepository.findByDogIdOrderBySortOrderAsc(org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(List.of());
         org.mockito.Mockito.lenient()
-                .doNothing()
-                .when(dogDossierService)
-                .assertReadyForAdminValidation(org.mockito.ArgumentMatchers.anyLong());
+                .when(dogDossierService.acceptRequiredDocumentsForAdmin(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(true);
         org.mockito.Mockito.lenient()
-                .doNothing()
-                .when(dogDossierService)
-                .acceptRequiredDocumentsForAdmin(org.mockito.ArgumentMatchers.anyLong());
-        org.mockito.Mockito.lenient()
-                .doNothing()
-                .when(dogDossierService)
-                .assertDocumentsPresentForSubmit(org.mockito.ArgumentMatchers.anyLong());
+                .when(dogDossierService.documentGraceDueDate())
+                .thenReturn(LocalDate.now().plusDays(8));
     }
 
     @AfterEach
@@ -243,28 +237,29 @@ class DogServiceTest {
         var response = dogService.validate(5L);
         assertThat(response.dossierStatus()).isEqualTo("VALIDATED");
         verify(dogDossierService).acceptRequiredDocumentsForAdmin(5L);
-        verify(dogDossierService).assertReadyForAdminValidation(5L);
         verify(auditService).log(eq(2L), eq("DOG_VALIDATE"), eq("DOG"), eq(5L), eq(null));
         verify(messagingService).closeDogReviewConversations(5L);
+        verify(notificationService).notifyDogValidated(1L, "Rex", null);
+        assertThat(dog.getDocumentsDueAt()).isNull();
     }
 
-    // Refuse la validation sans documents obligatoires.
+    // Approuve sans documents et ouvre une réserve de huit jours.
     @Test
-    void validate_rejectsWithoutRequiredDocs() {
+    void validate_withoutRequiredDocs_setsEightDayGrace() {
         SecurityTestSupport.clear();
         SecurityTestSupport.authenticate(2L, "admin@example.com", Role.USER, Role.ADMIN);
         Dog dog = ownedDog(5L, 1L);
         dog.setDossierStatus("PENDING");
         when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
-        org.mockito.Mockito.doThrow(new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Ajoutez le justificatif de vaccination et l’attestation d’assurance RC, non expirés, avant l’approbation."))
-                .when(dogDossierService)
-                .acceptRequiredDocumentsForAdmin(5L);
-        assertThatThrownBy(() -> dogService.validate(5L))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+        when(dogDossierService.acceptRequiredDocumentsForAdmin(5L)).thenReturn(false);
+        LocalDate due = LocalDate.now().plusDays(8);
+        when(dogDossierService.documentGraceDueDate()).thenReturn(due);
+
+        var response = dogService.validate(5L);
+
+        assertThat(response.dossierStatus()).isEqualTo("VALIDATED");
+        assertThat(response.documentsDueAt()).isEqualTo(due);
+        verify(notificationService).notifyDogValidated(1L, "Rex", due);
     }
 
     // Refuse un dossier en tant qu'admin.
