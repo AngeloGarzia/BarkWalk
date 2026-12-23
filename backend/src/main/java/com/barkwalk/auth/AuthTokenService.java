@@ -26,6 +26,7 @@ public class AuthTokenService {
     private static final Duration PASSWORD_RESET_TTL = Duration.ofHours(1);
     private static final Duration MAGIC_LOGIN_TTL = Duration.ofMinutes(15);
     static final Duration INVITATION_TTL = Duration.ofDays(7);
+    static final Duration ADMIN_LOGIN_INVITE_TTL = Duration.ofHours(24);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AuthTokenRepository authTokenRepository;
@@ -105,14 +106,14 @@ public class AuthTokenService {
 
     @Transactional
     public void sendAdminLoginInvite(User user) {
-        String raw = issue(user.getId(), AuthTokenType.MAGIC_LOGIN, INVITATION_TTL);
+        String raw = issue(user.getId(), AuthTokenType.MAGIC_LOGIN, ADMIN_LOGIN_INVITE_TTL);
         String link = publicLink("/auth/magic", raw);
         emailSender.sendRequired(
                 user.getEmail(),
                 "Invitation à vous connecter — Bark & Walk",
                 "Bonjour,\n\n"
                         + "Un administrateur vous invite à vous connecter à Bark & Walk. "
-                        + "Veuillez ouvrir le lien ci-dessous. Il reste valable 7 jours et ne peut être utilisé qu'une seule fois.\n"
+                        + "Veuillez ouvrir le lien ci-dessous. Il reste valable 24 heures et ne peut être utilisé qu'une seule fois.\n"
                         + link
                         + "\n\nSi vous n'attendiez pas cette invitation, vous pouvez ignorer ce message.\n\n"
                         + closing());

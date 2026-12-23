@@ -84,7 +84,33 @@ class InvitationServiceTest {
         verify(invitationRepository).save(cap.capture());
         assertThat(cap.getValue().getEmail()).isEqualTo("ada@example.com");
         assertThat(cap.getValue().getTokenHash()).isEqualTo(AuthTokenService.sha256("raw-invite-token"));
+        Instant expiresAt = cap.getValue().getExpiresAt();
+        Instant now = Instant.now();
+        assertThat(expiresAt).isAfter(now.plus(6, ChronoUnit.DAYS));
+        assertThat(expiresAt).isBefore(now.plus(8, ChronoUnit.DAYS));
         verify(authTokenService).sendAccountInvitation("ada@example.com", "raw-invite-token", "Ada");
+    }
+
+    // L'invitation de création de compte reste valable 7 jours.
+    @Test
+    void send_accountInvitationExpiresAfterSevenDays() {
+        SecurityTestSupport.authenticate(9L, "admin@example.com", Role.ADMIN);
+        when(userRepository.findByEmailIgnoreCase("ada@example.com")).thenReturn(Optional.empty());
+        when(recipientEmailRateLimiter.tryAcquire("ada@example.com", Kind.INVITATION)).thenReturn(true);
+        when(invitationRepository.findByEmailIgnoreCaseAndAcceptedAtIsNullAndRevokedAtIsNull("ada@example.com"))
+                .thenReturn(List.of());
+        when(authTokenService.newRawToken()).thenReturn("raw-invite-token");
+        when(invitationRepository.save(any(AccountInvitation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Instant before = Instant.now();
+        invitationService.send(new InvitationCreateRequest("ada@example.com", "Ada", "Lovelace"));
+        Instant after = Instant.now();
+
+        ArgumentCaptor<AccountInvitation> cap = ArgumentCaptor.forClass(AccountInvitation.class);
+        verify(invitationRepository).save(cap.capture());
+        Instant expiresAt = cap.getValue().getExpiresAt();
+        assertThat(expiresAt).isAfterOrEqualTo(before.plus(AuthTokenService.INVITATION_TTL));
+        assertThat(expiresAt).isBeforeOrEqualTo(after.plus(AuthTokenService.INVITATION_TTL));
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.barkwalk.auth.repository.AuthTokenRepository;
 import com.barkwalk.common.EmailSender;
 import com.barkwalk.user.domain.User;
 import com.barkwalk.user.repository.UserRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -136,6 +137,33 @@ class AuthTokenServiceTest {
         authTokenService.sendEmailVerification(user);
 
         assertThat(previous.getUsedAt()).isNotNull();
+    }
+
+    // Le lien de connexion admin expire après 24 heures.
+    @Test
+    void sendAdminLoginInvite_expiresAfter24Hours() {
+        User user = new User();
+        setId(user, 4L);
+        user.setEmail("ada@example.com");
+        when(authTokenRepository.findByUserIdAndTypeAndUsedAtIsNull(4L, AuthTokenType.MAGIC_LOGIN))
+                .thenReturn(List.of());
+        when(authTokenRepository.save(any(AuthToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Instant before = Instant.now();
+        authTokenService.sendAdminLoginInvite(user);
+        Instant after = Instant.now();
+
+        ArgumentCaptor<AuthToken> cap = ArgumentCaptor.forClass(AuthToken.class);
+        verify(authTokenRepository).save(cap.capture());
+        Instant expiresAt = cap.getValue().getExpiresAt();
+        assertThat(expiresAt).isAfterOrEqualTo(before.plus(AuthTokenService.ADMIN_LOGIN_INVITE_TTL));
+        assertThat(expiresAt).isBeforeOrEqualTo(after.plus(AuthTokenService.ADMIN_LOGIN_INVITE_TTL));
+        assertThat(Duration.between(before, expiresAt)).isLessThan(Duration.ofHours(25));
+        verify(emailSender)
+                .sendRequired(
+                        org.mockito.ArgumentMatchers.eq("ada@example.com"),
+                        any(),
+                        org.mockito.ArgumentMatchers.contains("24 heures"));
     }
 
     @Test
