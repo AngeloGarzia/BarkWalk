@@ -38,6 +38,12 @@
         <Bug pattern="CRLF_INJECTION_LOGS"/>
     </Match>
 
+    <!-- toHtml échappe déjà le texte et les URL via escapeHtml avant insertion dans le HTML. -->
+    <Match>
+        <Bug pattern="POTENTIAL_XML_INJECTION"/>
+        <Class name="com.barkwalk.common.EmailSender"/>
+    </Match>
+
     <!-- Tests -->
     <Match>
         <Bug pattern="NP_NONNULL_PARAM_VIOLATION,NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>

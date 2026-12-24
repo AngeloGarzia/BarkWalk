@@ -45,20 +45,22 @@ final class WebImageThumbCache {
         evictOverflow();
     }
 
-    private void evictExpired(Instant now) {
-        entries.entrySet().removeIf(item -> {
+    private synchronized void evictExpired(Instant now) {
+        var iterator = entries.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, Entry> item = iterator.next();
             if (!item.getValue().expiresAt().isBefore(now)) {
-                return false;
+                continue;
             }
             totalBytes -= item.getValue().thumb().bytes().length;
-            return true;
-        });
+            iterator.remove();
+        }
         if (totalBytes < 0) {
             totalBytes = 0;
         }
     }
 
-    private void evictOverflow() {
+    private synchronized void evictOverflow() {
         var iterator = entries.entrySet().iterator();
         while (iterator.hasNext() && (entries.size() > MAX_ENTRIES || totalBytes > MAX_BYTES)) {
             Map.Entry<String, Entry> eldest = iterator.next();
@@ -70,7 +72,7 @@ final class WebImageThumbCache {
         }
     }
 
-    private void remove(String url) {
+    private synchronized void remove(String url) {
         Entry removed = entries.remove(url);
         if (removed != null) {
             totalBytes -= removed.thumb().bytes().length;
