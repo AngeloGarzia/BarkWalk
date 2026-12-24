@@ -146,6 +146,12 @@ public class PaymentService {
         }
         if ("CONFIRMED".equals(booking.getStatus())) {
             // Doublon normal : checkout.session.completed puis payment_intent.succeeded.
+            refundDuplicatePayment(
+                    paymentRepository.findByBookingId(bookingId),
+                    paymentRef,
+                    "refund-booking-" + bookingId + "-" + paymentRef,
+                    "booking",
+                    bookingId);
             return;
         }
         if (isTerminalBooking(booking.getStatus())) {
@@ -175,6 +181,12 @@ public class PaymentService {
             return;
         }
         if ("ACTIVE".equals(membership.getStatus())) {
+            refundDuplicatePayment(
+                    paymentRepository.findByMembershipId(membershipId),
+                    paymentRef,
+                    "refund-membership-" + membershipId + "-" + paymentRef,
+                    "membership",
+                    membershipId);
             return;
         }
         if ("CANCELLED".equals(membership.getStatus()) || "EXPIRED".equals(membership.getStatus())) {
@@ -193,6 +205,26 @@ public class PaymentService {
         }
         Membership activated = membershipService.activateOnPayment(membershipId);
         recordMembershipPayment(activated, paymentRef, expected);
+    }
+
+    // Un second PaymentIntent sur une réservation déjà confirmée doit être remboursé.
+    private void refundDuplicatePayment(
+            Optional<Payment> recorded,
+            String paymentRef,
+            String idempotencyKey,
+            String entityType,
+            Long entityId) {
+        if (recorded.isEmpty()) {
+            return;
+        }
+        String recordedIntent = recorded.get().getStripePaymentIntent();
+        if (recordedIntent == null || recordedIntent.isBlank()) {
+            return;
+        }
+        if (recordedIntent.equals(paymentRef)) {
+            return;
+        }
+        autoRefund(paymentRef, idempotencyKey, entityType, entityId, "duplicate_payment");
     }
 
     private void autoRefund(

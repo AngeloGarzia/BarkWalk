@@ -358,11 +358,89 @@ class PaymentServiceTest {
         booking.setPriceCents(2000);
         when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
         when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
+        Payment recorded = new Payment();
+        recorded.setBookingId(42L);
+        recorded.setStripePaymentIntent("pi_test");
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(recorded));
 
         String payload = checkoutCompleted("evt_dup_confirm", "42", null);
         assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
         verify(stripeGateway, never()).refundPaymentIntent(any(), any());
         verify(bookingService, never()).confirmPayment(any());
+        verify(auditService, never()).log(any(), any(), any(), any(), any());
+    }
+
+    // Un second PaymentIntent sur une réservation confirmée est remboursé une seule fois.
+    @Test
+    void webhook_secondPaymentIntentOnConfirmedBookingIsRefundedOnce() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_second_pi")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        setId(booking, 42L);
+        booking.setStatus("CONFIRMED");
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
+        Payment recorded = new Payment();
+        recorded.setBookingId(42L);
+        recorded.setStripePaymentIntent("pi_test");
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(recorded));
+        when(paymentRepository.findByStripePaymentIntent("pi_other")).thenReturn(Optional.empty());
+
+        String payload = "{\"id\":\"evt_second_pi\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_test\",\"object\":\"checkout.session\","
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_other\",\"amount_total\":2000,"
+                + "\"currency\":\"eur\",\"metadata\":{\"booking_id\":\"42\"}}}}";
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(stripeGateway).refundPaymentIntent("pi_other", "refund-booking-42-pi_other");
+        verify(auditService).log(null, "PAYMENT_AUTO_REFUND", "booking", 42L, "duplicate_payment");
+
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_second_pi")).thenReturn(true);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("duplicate");
+        verify(stripeGateway).refundPaymentIntent("pi_other", "refund-booking-42-pi_other");
+    }
+
+    // Sans PaymentIntent enregistré, le premier événement encore en cours ne déclenche pas de remboursement.
+    @Test
+    void webhook_confirmedBookingWithoutRecordedIntentDoesNotRefund() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_no_pi")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Booking booking = new Booking();
+        setId(booking, 42L);
+        booking.setStatus("CONFIRMED");
+        booking.setPriceCents(2000);
+        when(bookingRepository.findById(42L)).thenReturn(Optional.of(booking));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
+        Payment recorded = new Payment();
+        recorded.setBookingId(42L);
+        when(paymentRepository.findByBookingId(42L)).thenReturn(Optional.of(recorded));
+
+        String payload = checkoutCompleted("evt_no_pi", "42", null);
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(stripeGateway, never()).refundPaymentIntent(any(), any());
+    }
+
+    // Un second PaymentIntent sur une adhésion déjà active est remboursé.
+    @Test
+    void webhook_secondPaymentIntentOnActiveMembershipIsRefunded() {
+        when(webhookEventRepository.existsByProviderAndEventId("stripe", "evt_m_dup")).thenReturn(false);
+        when(webhookEventRepository.save(any(WebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
+        Membership membership = membership(5L, 3L, "ACTIVE");
+        when(membershipRepository.findById(5L)).thenReturn(Optional.of(membership));
+        when(paymentSessionRepository.findByStripeSessionId("cs_test")).thenReturn(Optional.empty());
+        Payment recorded = new Payment();
+        recorded.setMembershipId(5L);
+        recorded.setStripePaymentIntent("pi_test");
+        when(paymentRepository.findByMembershipId(5L)).thenReturn(Optional.of(recorded));
+        when(paymentRepository.findByStripePaymentIntent("pi_other")).thenReturn(Optional.empty());
+
+        String payload = "{\"id\":\"evt_m_dup\",\"object\":\"event\",\"type\":\"checkout.session.completed\","
+                + "\"data\":{\"object\":{\"id\":\"cs_test\",\"object\":\"checkout.session\","
+                + "\"payment_status\":\"paid\",\"payment_intent\":\"pi_other\",\"amount_total\":4900,"
+                + "\"currency\":\"eur\",\"metadata\":{\"membership_id\":\"5\"}}}}";
+        assertThat(service.handleWebhook(sign(payload, SECRET), payload).status()).isEqualTo("ok");
+        verify(stripeGateway).refundPaymentIntent("pi_other", "refund-membership-5-pi_other");
+        verify(auditService).log(null, "PAYMENT_AUTO_REFUND", "membership", 5L, "duplicate_payment");
     }
 
     @Test
