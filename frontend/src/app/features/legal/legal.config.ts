@@ -1,6 +1,6 @@
 // Identité de l'éditeur et date des textes légaux. Remplacer chaque valeur [ENTRE_CROCHETS] avant mise en ligne.
 export const LEGAL_CONFIG = {
-  lastUpdated: '2026-12-19',
+  lastUpdated: '2026-12-23',
   RAISON_SOCIALE: '[RAISON_SOCIALE]',
   FORME_JURIDIQUE: '[FORME_JURIDIQUE]',
   CAPITAL: '[CAPITAL]',

@@ -102,6 +102,28 @@ Laisser `RETENTION_JOBS_ENABLED=true`. Après le job (cron `0 15 3 * * *`) ou `R
 
 Tests automatisés associés : `AuthServiceTest` (refus sans acceptation), `PersonalDataExportIT` (isolement des comptes), `AccountDeletionIT` (suppression), `RetentionPurgeIT` (inactivité 1100 jours, messages au seuil).
 
+## Recette relecture invitations, documents et vignettes
+
+| Contrôle | Attendu |
+|----------|---------|
+| Recherche d’images authentifiée | chaque vignette est une URL `/api/web-images/thumb?url=…&exp=…&sig=…` valable 30 minutes |
+| `GET /api/web-images/thumb` sans `exp` ou sans `sig` | 403, aucun téléchargement Wikimedia |
+| Signature de vignette modifiée, expirée, ou signature média réutilisée | 403, aucun téléchargement Wikimedia |
+| URL de vignette valide | 200 ; un second appel identique est servi depuis le cache |
+| Vignette Wikimedia de plus de 2 Mo | rejetée sans lire au-delà de 2 Mo |
+| Plus de 60 vignettes / minute depuis la même IP | 429 |
+| Invitation admin d’un compte existant | le lien de connexion expire après 24 heures ; l’e-mail indique 24 heures |
+| Invitation de création de compte | le jeton expire après 7 jours |
+| Journaux Caddy d’une page `/auth/verify?token=`, `/auth/reset?token=`, `/auth/invite?token=` ou `/auth/magic?token=` | le paramètre `token` vaut `REDACTED` ; `Referer` absent |
+| Pages de vérification, réinitialisation et invitation | en-tête `Referrer-Policy: no-referrer` |
+| PDF de dossier chien | `Content-Disposition: attachment; filename="justificatif.pdf"` et `X-Content-Type-Options: nosniff` ; le bouton affiche **Télécharger** |
+| `GET /api/media/…?w=777` | largeur ramenée à 1024 |
+| `GET /api/media/…?w=-5` | largeur ignorée, image d’origine |
+| Plus de 300 `GET /api/media/**` / minute depuis la même IP | 429 |
+| Webhook Stripe rejoué avec le même PaymentIntent sur une réservation `CONFIRMED` | aucun remboursement |
+| Second PaymentIntent sur une réservation déjà `CONFIRMED` | un remboursement `duplicate_payment` et une ligne d’audit `PAYMENT_AUTO_REFUND` |
+| Événement du second paiement rejoué | pas de second remboursement |
+
 ## Commande de vérification
 
 ```powershell

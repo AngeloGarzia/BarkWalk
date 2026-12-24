@@ -27,6 +27,19 @@ Dans la zone DNS OVH du domaine :
 
 Pas de proxy tiers au départ. Attendre la propagation (`dig +short app.mondomaine.fr`).
 
+## Premier essai sans domaine
+
+Pour un essai HTTPS avant d’avoir le nom de domaine, on peut utiliser un nom `sslip.io` dérivé de l’IPv4 du VPS :
+
+```bash
+APP_DOMAIN=203-0-113-10.sslip.io
+APP_PUBLIC_URL=https://203-0-113-10.sslip.io
+```
+
+Remplacez les points de l’adresse IPv4 par des tirets (`<IP avec tirets>.sslip.io`). Let’s Encrypt peut alors émettre un certificat pour ce nom.
+
+Ce mode sert uniquement à un premier essai. Il n’est pas utilisable pour un lancement public.
+
 ## 3. Durcissement Ubuntu
 
 ```bash
@@ -93,6 +106,20 @@ nano /srv/barkwalk/deploy/.env
 
 Renseigner des secrets forts (32 caractères minimum pour JWT et signature média).
 `SPRING_PROFILES_ACTIVE=prod` est forcé par Compose et par l’image Docker.
+
+Variables obligatoires en profil `prod` (liste de `SecretStartupValidator`) :
+
+| Variable | Rôle | Si elle manque |
+|----------|------|----------------|
+| `JWT_SECRET` | Signature des jetons de session, 32 caractères minimum | Le backend refuse de démarrer |
+| `STORAGE_SIGNING_SECRET` | Signature HMAC des URLs média et des vignettes, 32 caractères minimum | Le backend refuse de démarrer |
+| `STRIPE_API_KEY` | Clé secrète Stripe (`sk_live_` ou `sk_test_`) | Le backend refuse de démarrer |
+| `STRIPE_WEBHOOK_SECRET` | Secret du webhook Stripe (`whsec_`) | Le backend refuse de démarrer |
+| `DB_PASSWORD` | Mot de passe PostgreSQL | Le backend refuse de démarrer |
+| `WIKIMEDIA_CONTACT_EMAIL` | Contact exigé par Wikimedia dans le User-Agent | Le backend refuse de démarrer |
+| `BREVO_API_KEY` ou `MAIL_PASSWORD` | Envoi d’e-mails lorsque `MAIL_ENABLED` est vrai (défaut) | Le backend refuse de démarrer |
+
+Un secret encore égal à une valeur de développement (`change-me`, `xxx`, etc.) est aussi refusé en prod.
 
 ## 5. Premier déploiement et vérifications
 

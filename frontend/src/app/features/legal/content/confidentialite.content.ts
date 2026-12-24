@@ -36,6 +36,8 @@ export const CONFIDENTIALITE_CONTENT: LegalDocument = {
         'OVHcloud, hébergeur du service et des sauvegardes.',
         'Stripe, pour les paiements et remboursements.',
         'Brevo, pour l’envoi des e-mails transactionnels.',
+        'Wikimedia Commons, pour la recherche d’images : le texte saisi et l’adresse IP du serveur sont transmis.',
+        'dogapi.dog, pour le catalogue de races ; aucune donnée personnelle n’est transmise.',
         '[FOURNISSEUR_CARTES], pour l’affichage des cartes et des points de rendez-vous.',
       ],
     },
