@@ -155,6 +155,87 @@ class InvitationServiceTest {
     }
 
     @Test
+    void listPending_mapsOpenInvitations() {
+        AccountInvitation invitation = pending("ada@example.com");
+        invitation.setFirstName("Ada");
+        invitation.setLastName("Lovelace");
+        invitation.setCreatedAt(Instant.now());
+        setInvitationId(invitation, 7L);
+        when(invitationRepository.findByAcceptedAtIsNullAndRevokedAtIsNullAndExpiresAtAfterOrderByCreatedAtDesc(
+                        any(Instant.class)))
+                .thenReturn(List.of(invitation));
+
+        var pending = invitationService.listPending();
+
+        assertThat(pending).hasSize(1);
+        assertThat(pending.getFirst().id()).isEqualTo(7L);
+        assertThat(pending.getFirst().email()).isEqualTo("ada@example.com");
+        assertThat(pending.getFirst().status()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void resend_rotatesTokenWhenAccountStillMissing() {
+        AccountInvitation invitation = pending("ada@example.com");
+        invitation.setFirstName("Ada");
+        setInvitationId(invitation, 7L);
+        when(invitationRepository.findById(7L)).thenReturn(Optional.of(invitation));
+        when(userRepository.findByEmailIgnoreCase("ada@example.com")).thenReturn(Optional.empty());
+        when(recipientEmailRateLimiter.tryAcquire("ada@example.com", Kind.INVITATION)).thenReturn(true);
+        when(authTokenService.newRawToken()).thenReturn("rotated-token");
+        when(invitationRepository.save(invitation)).thenReturn(invitation);
+
+        InvitationSendResponse response = invitationService.resend(7L);
+
+        assertThat(response.status()).isEqualTo("INVITE_SENT");
+        assertThat(invitation.getTokenHash()).isEqualTo(AuthTokenService.sha256("rotated-token"));
+        verify(authTokenService).sendAccountInvitation("ada@example.com", "rotated-token", "Ada");
+    }
+
+    @Test
+    void resend_sendsLoginInviteWhenAccountAppeared() {
+        AccountInvitation invitation = pending("ada@example.com");
+        setInvitationId(invitation, 7L);
+        User user = enabledUser(3L, "ada@example.com");
+        when(invitationRepository.findById(7L)).thenReturn(Optional.of(invitation));
+        when(userRepository.findByEmailIgnoreCase("ada@example.com")).thenReturn(Optional.of(user));
+        when(recipientEmailRateLimiter.tryAcquire("ada@example.com", Kind.INVITATION)).thenReturn(true);
+        when(invitationRepository.save(invitation)).thenReturn(invitation);
+
+        InvitationSendResponse response = invitationService.resend(7L);
+
+        assertThat(response.status()).isEqualTo("LOGIN_SENT");
+        assertThat(invitation.getRevokedAt()).isNotNull();
+        verify(authTokenService).sendAdminLoginInvite(user);
+    }
+
+    @Test
+    void revoke_marksInvitationInactive() {
+        AccountInvitation invitation = pending("ada@example.com");
+        setInvitationId(invitation, 7L);
+        when(invitationRepository.findById(7L)).thenReturn(Optional.of(invitation));
+        when(invitationRepository.save(invitation)).thenReturn(invitation);
+
+        invitationService.revoke(7L);
+
+        assertThat(invitation.getRevokedAt()).isNotNull();
+        verify(invitationRepository).save(invitation);
+    }
+
+    @Test
+    void preview_returnsInviteeNames() {
+        AccountInvitation invitation = pending("ada@example.com");
+        invitation.setFirstName("Ada");
+        invitation.setLastName("Lovelace");
+        when(invitationRepository.findByTokenHash(AuthTokenService.sha256("raw"))).thenReturn(Optional.of(invitation));
+
+        var preview = invitationService.preview("raw");
+
+        assertThat(preview.email()).isEqualTo("ada@example.com");
+        assertThat(preview.firstName()).isEqualTo("Ada");
+        assertThat(preview.lastName()).isEqualTo("Lovelace");
+    }
+
+    @Test
     void preview_rejectsExpiredInvitation() {
         AccountInvitation invitation = pending("ada@example.com");
         invitation.setExpiresAt(Instant.now().minus(1, ChronoUnit.HOURS));
@@ -187,6 +268,16 @@ class InvitationServiceTest {
             var field = User.class.getDeclaredField("id");
             field.setAccessible(true);
             field.set(user, id);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void setInvitationId(AccountInvitation invitation, long id) {
+        try {
+            var field = AccountInvitation.class.getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(invitation, id);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

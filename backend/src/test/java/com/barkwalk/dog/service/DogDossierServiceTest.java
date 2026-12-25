@@ -187,6 +187,67 @@ class DogDossierServiceTest {
         verify(notificationService).notifyDogDocumentGraceExpired(1L, "Donald");
     }
 
+    // Refuse la réservation si vaccination ou assurance manque.
+    @Test
+    void assertBookable_rejectsMissingRequiredDocuments() {
+        Dog dog = dog(5L, "VALIDATED");
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of());
+        assertThatThrownBy(() -> dogDossierService.assertBookable(dog))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(rse.getReason()).contains("missing valid vaccination or insurance");
+                });
+    }
+
+    // Lève la réserve dès que les deux justificatifs sont à jour.
+    @Test
+    void settleDocumentsAfterUpload_clearsDueDateWhenComplete() {
+        Dog dog = dog(5L, "VALIDATED");
+        dog.setDocumentsDueAt(LocalDate.now().plusDays(4));
+        DogDocument vaccine = pendingDoc("VACCINATION", LocalDate.now().plusMonths(6));
+        DogDocument insurance = pendingDoc("INSURANCE", LocalDate.now().plusMonths(6));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of(vaccine, insurance));
+        when(documentRepository.save(any(DogDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(dogRepository.save(dog)).thenReturn(dog);
+
+        dogDossierService.settleDocumentsAfterUpload(dog);
+
+        assertThat(dog.getDocumentsDueAt()).isNull();
+        verify(dogRepository).save(dog);
+    }
+
+    // Laisse la réserve ouverte tant qu’un justificatif manque.
+    @Test
+    void settleDocumentsAfterUpload_keepsDueDateWhenIncomplete() {
+        Dog dog = dog(5L, "VALIDATED");
+        LocalDate due = LocalDate.now().plusDays(4);
+        dog.setDocumentsDueAt(due);
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of());
+
+        dogDossierService.settleDocumentsAfterUpload(dog);
+
+        assertThat(dog.getDocumentsDueAt()).isEqualTo(due);
+        verify(dogRepository, never()).save(any());
+    }
+
+    // Compte les dossiers qui viennent d’expirer.
+    @Test
+    void expireOverdueDossiers_countsNewlyExpired() {
+        Dog dog = dog(5L, "VALIDATED");
+        dog.setOwnerId(1L);
+        dog.setName("Donald");
+        dog.setDocumentsDueAt(LocalDate.now().minusDays(1));
+        when(dogRepository.findByDossierStatus("VALIDATED")).thenReturn(List.of(dog));
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of());
+        when(dogRepository.save(dog)).thenReturn(dog);
+        when(bookingRepository.findByDogId(5L)).thenReturn(List.of());
+
+        assertThat(dogDossierService.expireOverdueDossiers()).isEqualTo(1);
+        assertThat(dog.getDossierStatus()).isEqualTo("EXPIRED");
+    }
+
     // Exige les deux types de documents obligatoires.
     @Test
     void hasValidRequiredDocuments_requiresBothTypes() {

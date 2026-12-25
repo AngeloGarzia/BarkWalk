@@ -274,6 +274,51 @@ class DogServiceTest {
         assertThat(response.refusalReason()).isEqualTo("papers");
     }
 
+    // Dépose un justificatif, remplace l’ancien fichier et tente de lever la réserve.
+    @Test
+    void uploadDocument_replacesPreviousAndSettles() {
+        Dog dog = ownedDog(5L, 1L);
+        dog.setDossierStatus("VALIDATED");
+        when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
+        DogDocument existing = new DogDocument();
+        setId(existing, 20L);
+        existing.setDogId(5L);
+        existing.setDocType("VACCINATION");
+        existing.setStorageKey("dogs/5/documents/old.pdf");
+        when(documentRepository.findByDogId(5L)).thenReturn(List.of(existing));
+        when(storageService.storeDocument(eq("dogs/5/documents"), any()))
+                .thenReturn(new StoredImage("dogs/5/documents/new.pdf", "application/pdf"));
+        when(documentRepository.save(any(DogDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(storageService.publicMediaUrl("dogs/5/documents/new.pdf"))
+                .thenReturn("/api/media/dogs/5/documents/new.pdf");
+
+        var response = dogService.uploadDocument(
+                5L,
+                DocType.VACCINATION,
+                LocalDate.now().plusYears(1),
+                new MockMultipartFile("file", "vaccin.pdf", "application/pdf", new byte[] {1, 2, 3}));
+
+        assertThat(response.docType()).isEqualTo("VACCINATION");
+        assertThat(existing.getStorageKey()).isEqualTo("dogs/5/documents/new.pdf");
+        assertThat(existing.getStatus()).isEqualTo("PENDING");
+        verify(dogDossierService).settleDocumentsAfterUpload(dog);
+    }
+
+    // Refuse un justificatif déjà expiré.
+    @Test
+    void uploadDocument_rejectsExpiredDate() {
+        Dog dog = ownedDog(5L, 1L);
+        when(dogRepository.findById(5L)).thenReturn(Optional.of(dog));
+        assertThatThrownBy(() -> dogService.uploadDocument(
+                        5L,
+                        DocType.VACCINATION,
+                        LocalDate.now().minusDays(1),
+                        new MockMultipartFile("file", "vaccin.pdf", "application/pdf", new byte[] {1})))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
     // Ajoute et liste les documents d'un chien.
     @Test
     void addDocument_andList() {
