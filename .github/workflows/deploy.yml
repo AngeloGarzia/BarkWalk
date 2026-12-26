@@ -130,7 +130,7 @@ jobs:
           target: /tmp/barkwalk-deploy
 
       - name: Release and healthcheck
-        uses: appleboy/ssh-action@v1.2.2
+        uses: appleboy/ssh-action@v1.2.5
         env:
           BACKEND_IMAGE: ${{ needs.backend-image.outputs.image }}:${{ github.sha }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
